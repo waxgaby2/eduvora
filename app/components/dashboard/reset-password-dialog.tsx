@@ -1,17 +1,83 @@
 "use client";
 
-import { useState } from "react";
-import { Copy, Eye, EyeOff, KeyRound } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { Copy, Eye, EyeOff, KeyRound, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { resetAccountPassword } from "@/app/actions/accounts/reset-password";
+import { changeAccountEmail } from "@/app/actions/accounts/change-email";
 import { passwordProblem } from "@/app/lib/passwords";
 
 const outlineButton =
   "cursor-pointer rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50";
 
-// Shared by the student and teacher profiles. The school sets a new password; nothing is emailed.
-export function ResetPasswordButton({ kind, id, name }: { kind: "student" | "teacher"; id: string; name: string }) {
+type Props = { kind: "student" | "teacher"; id: string; name: string };
+
+function ChangeEmailButton({ kind, id, name }: Props) {
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState("");
+  const [pending, setPending] = useState(false);
+  const router = useRouter();
+
+  function close() {
+    if (pending) return;
+    setOpen(false);
+    setEmail("");
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (pending) return;
+    setPending(true);
+    try {
+      const result = await changeAccountEmail({ kind, id, email });
+      if (!result.success) return void toast.error(result.error);
+      toast.success(`Login email changed for ${name}`);
+      setOpen(false);
+      setEmail("");
+      router.refresh();
+    } catch {
+      toast.error("Could not reach the server. Please try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className={`${outlineButton} flex items-center gap-2`}>
+        <Mail size={16} aria-hidden /> Change email
+      </button>
+      <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
+        <DialogContent className="sm:max-w-[440px]">
+          <DialogHeader>
+            <DialogTitle>Change login email for {name}</DialogTitle>
+            <DialogDescription>
+              They will log in with the new address from now on. Their password and records stay the same. Only the school can change this.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSubmit}>
+            <fieldset disabled={pending} className="space-y-4">
+              <label className="block text-sm font-medium text-slate-700">
+                New email address
+                <input type="email" required autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-slate-500" />
+              </label>
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button type="button" onClick={close} className={outlineButton}>Cancel</button>
+                <button type="submit" className="cursor-pointer rounded-xl bg-[var(--brand,#4338ca)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--brand-dark,#3730a3)] disabled:opacity-50">
+                  {pending ? "Saving..." : "Change email"}
+                </button>
+              </div>
+            </fieldset>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function ResetPasswordDialogButton({ kind, id, name }: Props) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [mode, setMode] = useState<"generate" | "manual">("generate");
@@ -128,6 +194,16 @@ export function ResetPasswordButton({ kind, id, name }: { kind: "student" | "tea
           )}
         </DialogContent>
       </Dialog>
+    </>
+  );
+}
+
+// Account access for a student or teacher: password reset and login email, both school-only
+export function ResetPasswordButton(props: Props) {
+  return (
+    <>
+      <ResetPasswordDialogButton {...props} />
+      <ChangeEmailButton {...props} />
     </>
   );
 }

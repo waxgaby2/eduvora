@@ -10,7 +10,7 @@ export function Header() {
     <header className="sticky top-0 z-50 border-b border-[#E2E8F0] bg-[#F8FAFC]/95 px-4 py-3 backdrop-blur-md sm:px-6 lg:px-10">
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3">
         <Link href="/" className="text-2xl font-bold tracking-tight text-[#134E4A]">
-          Eduvora
+          Ekomee
         </Link>
 
         <nav aria-label="Main" className="flex items-center gap-3 sm:gap-6">

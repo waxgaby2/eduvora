@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Eduvora | School Management",
+  title: "Ekomee | School Management",
   description: "Set up your school, organise classes and subjects, and manage student records.",
 };
 

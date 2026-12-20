@@ -4,6 +4,7 @@ import { UserCheck, UserX, Users } from "lucide-react";
 import { createClient } from "@/app/lib/supabase/server";
 import { getSchool } from "@/app/lib/db/schooldata";
 import { Avatar, StatusBadge } from "@/app/components/dashboard/student/student-ui";
+import { StatCard } from "@/app/components/dashboard/stat-card";
 import { TeacherFilters } from "@/app/components/dashboard/teacher/teachers-filters";
 import { AddTeacherButton } from "@/app/components/dashboard/teacher/add-teacher-button";
 
@@ -36,17 +37,17 @@ export default async function TeachersPage({ searchParams }: { searchParams: Pro
   let classTeacherIds: string[] | null = null;
   if (className) {
     const { data, error } = await supabase
-      .from("teacher_classes")
+      .from("teacher_assignments")
       .select("teacher_id, classes!inner(class_name)")
       .eq("school_id", school.id)
       .eq("classes.class_name", className);
     if (error) throw new Error("Could not load teachers.");
-    classTeacherIds = (data ?? []).map((row) => row.teacher_id as string);
+    classTeacherIds = [...new Set((data ?? []).map((row) => row.teacher_id as string))];
   }
 
   let list = supabase
     .from("teachers")
-    .select("id, full_name, email, phone, status, teacher_classes(classes(class_name))", { count: "exact" })
+    .select("id, full_name, email, phone, status, teacher_assignments(classes(class_name))", { count: "exact" })
     .eq("school_id", school.id);
   if (q) list = list.or(`full_name.ilike.%${q}%,email.ilike.%${q}%`);
   if (status) list = list.eq("status", status);
@@ -83,53 +84,44 @@ export default async function TeachersPage({ searchParams }: { searchParams: Pro
     .map((c) => c.class_name as string)
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const classNames = (t: any): string[] =>
-    (t.teacher_classes ?? [])
-      .map((tc: any) => (Array.isArray(tc.classes) ? tc.classes[0]?.class_name : tc.classes?.class_name))
-      .filter(Boolean)
-      .sort((a: string, b: string) => a.localeCompare(b, undefined, { numeric: true }));
-
-  const cards = [
-    { title: "Total teachers", value: total.count ?? 0, icon: Users },
-    { title: "Active teachers", value: active.count ?? 0, icon: UserCheck },
-    { title: "Inactive teachers", value: inactive.count ?? 0, icon: UserX },
-  ];
+    [
+      ...new Set<string>(
+        (t.teacher_assignments ?? [])
+          .map((row: any) => (Array.isArray(row.classes) ? row.classes[0]?.class_name : row.classes?.class_name))
+          .filter(Boolean)
+      ),
+    ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="space-y-4 sm:space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Teachers</h1>
-          <p className="mt-1 text-slate-500">Manage your teaching staff and what they teach.</p>
+          <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Teachers</h1>
+          <p className="mt-1 text-sm text-slate-500 sm:text-base">Manage your teaching staff and what they teach.</p>
         </div>
         <AddTeacherButton schoolId={school.id} />
       </div>
 
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-6">
-        {cards.map(({ title, value, icon: Icon }) => (
-          <div key={title} className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--brand-soft,#eef2ff)]">
-              <Icon size={20} className="text-[var(--brand,#4338ca)]" aria-hidden />
-            </div>
-            <h2 className="mt-3 text-sm text-slate-500">{title}</h2>
-            <p className="mt-1 text-2xl font-bold text-slate-900">{value}</p>
-          </div>
-        ))}
+      <section className="grid grid-cols-3 gap-2 sm:gap-6">
+        <StatCard title="Total teachers" shortTitle="Total" value={total.count ?? 0} icon={Users} />
+        <StatCard title="Active teachers" shortTitle="Active" value={active.count ?? 0} icon={UserCheck} />
+        <StatCard title="Inactive teachers" shortTitle="Inactive" value={inactive.count ?? 0} icon={UserX} />
       </section>
 
       {(total.count ?? 0) === 0 ? (
-        <div className="flex flex-col items-center rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--brand-soft,#eef2ff)]">
-            <Users size={26} className="text-[var(--brand,#4338ca)]" aria-hidden />
+        <div className="flex flex-col items-center rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center sm:rounded-3xl sm:py-14">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--brand-soft,#eef2ff)]">
+            <Users size={24} className="text-[var(--brand,#4338ca)]" aria-hidden />
           </div>
-          <h2 className="mt-4 text-lg font-semibold text-slate-900">No teachers yet</h2>
+          <h2 className="mt-3 text-lg font-semibold text-slate-900">No teachers yet</h2>
           <p className="mt-1 max-w-sm text-sm text-slate-500">Add your first teacher and assign the classes and subjects they teach.</p>
         </div>
       ) : (
-        <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+        <section className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:rounded-3xl sm:p-6">
           <TeacherFilters classes={classes} initial={{ q, class: className, status }} />
 
           {teachers.length === 0 ? (
-            <div className="py-12 text-center">
+            <div className="py-10 text-center">
               <h2 className="font-semibold text-slate-900">No teachers match your search</h2>
               <p className="mt-1 text-sm text-slate-500">Try a different name, email or filter.</p>
             </div>
@@ -162,9 +154,7 @@ export default async function TeachersPage({ searchParams }: { searchParams: Pro
                         <td className="px-4 py-3 text-slate-600">{classNames(t).join(", ") || "None yet"}</td>
                         <td className="px-4 py-3"><StatusBadge status={t.status} /></td>
                         <td className="py-3 pl-4 text-right">
-                          <Link href={`/dashboard/teachers/${t.id}`} className="font-medium text-[var(--brand,#4338ca)] hover:underline">
-                            View
-                          </Link>
+                          <Link href={`/dashboard/teachers/${t.id}`} className="font-medium text-[var(--brand,#4338ca)] hover:underline">View</Link>
                         </td>
                       </tr>
                     ))}
@@ -172,21 +162,21 @@ export default async function TeachersPage({ searchParams }: { searchParams: Pro
                 </table>
               </div>
 
-              <ul className="space-y-3 md:hidden">
+              <ul className="space-y-2 md:hidden">
                 {teachers.map((t) => (
                   <li key={t.id}>
-                    <Link href={`/dashboard/teachers/${t.id}`} className="block rounded-2xl border border-slate-200 p-4 hover:bg-slate-50">
+                    <Link href={`/dashboard/teachers/${t.id}`} className="block rounded-xl border border-slate-200 p-3 hover:bg-slate-50">
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
-                          <Avatar name={t.full_name} />
+                          <Avatar name={t.full_name} size={36} />
                           <div className="min-w-0">
-                            <p className="truncate font-medium text-slate-900">{t.full_name || "Unnamed"}</p>
+                            <p className="truncate text-sm font-medium text-slate-900">{t.full_name || "Unnamed"}</p>
                             <p className="truncate text-xs text-slate-500">{t.email}</p>
                           </div>
                         </div>
                         <StatusBadge status={t.status} />
                       </div>
-                      <p className="mt-3 text-sm text-slate-500">
+                      <p className="mt-2 truncate text-xs text-slate-500">
                         {`${t.phone || "No phone"} \u00b7 ${classNames(t).join(", ") || "No classes yet"}`}
                       </p>
                     </Link>

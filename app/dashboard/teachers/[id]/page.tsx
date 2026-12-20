@@ -11,6 +11,7 @@ import { TeacherActions } from "@/app/components/dashboard/teacher/teacher-actio
 export const metadata = { title: "Teacher profile" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const one = (value: any) => (Array.isArray(value) ? value[0] : value);
 
 export default async function TeacherProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -28,32 +29,34 @@ export default async function TeacherProfilePage({ params }: { params: Promise<{
       .eq("id", id)
       .eq("school_id", school.id)
       .maybeSingle(),
-    supabase.from("teacher_classes").select("subjects, classes(class_name)").eq("teacher_id", id).eq("school_id", school.id),
+    supabase.from("teacher_assignments").select("classes(class_name), subjects(subject_name)").eq("teacher_id", id).eq("school_id", school.id),
   ]);
   if (teacher.error || assigned.error) throw new Error("Could not load this teacher.");
   if (!teacher.data) notFound();
 
   const t = teacher.data;
-  const assignments = ((assigned.data ?? []) as any[])
-    .map((row) => ({
-      className: (Array.isArray(row.classes) ? row.classes[0]?.class_name : row.classes?.class_name) as string,
-      subjects: [...(row.subjects as string[])].sort(),
-    }))
-    .filter((a) => a.className)
+  const byClass = new Map<string, string[]>();
+  for (const row of (assigned.data ?? []) as any[]) {
+    const className = one(row.classes)?.class_name as string | undefined;
+    const subjectName = one(row.subjects)?.subject_name as string | undefined;
+    if (className && subjectName) byClass.set(className, [...(byClass.get(className) ?? []), subjectName]);
+  }
+  const assignments = [...byClass.entries()]
+    .map(([className, subjects]) => ({ className, subjects: subjects.sort() }))
     .sort((a, b) => a.className.localeCompare(b.className, undefined, { numeric: true }));
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6">
       <Link href="/dashboard/teachers" className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-slate-900">
         <ArrowLeft size={16} aria-hidden /> All teachers
       </Link>
 
-      <section className="space-y-5 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="flex items-center gap-4">
-          <Avatar name={t.full_name} size={64} />
+      <section className="space-y-4 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:space-y-5 sm:p-7">
+        <div className="flex items-center gap-3 sm:gap-4">
+          <Avatar name={t.full_name} size={56} />
           <div className="min-w-0">
-            <h1 className="truncate text-2xl font-bold text-slate-900">{t.full_name || "Unnamed teacher"}</h1>
-            <div className="mt-1 flex flex-wrap items-center gap-3 text-sm text-slate-500">
+            <h1 className="truncate text-xl font-bold text-slate-900 sm:text-2xl">{t.full_name || "Unnamed teacher"}</h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-500 sm:gap-3">
               <span className="truncate">{t.email}</span>
               <StatusBadge status={t.status} />
             </div>
@@ -77,12 +80,12 @@ export default async function TeacherProfilePage({ params }: { params: Promise<{
       </section>
 
       {t.status === "inactive" && (
-        <p role="status" className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+        <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
           This teacher is inactive and cannot log in. Their records and assignments are kept.
         </p>
       )}
 
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
         <Card title="Personal information">
           <dl className="grid gap-4 sm:grid-cols-2">
             <Detail label="Full name" value={t.full_name} />
@@ -106,7 +109,7 @@ export default async function TeacherProfilePage({ params }: { params: Promise<{
             <dl className="grid gap-4 sm:grid-cols-3">
               <Detail label="Employment date" value={formatDate(t.employment_date)} />
               <Detail label="Qualification" value={t.qualification} />
-              <Detail label="Added to Eduvora" value={fmtDate(t.created_at)} />
+              <Detail label="Added to Ekomee" value={fmtDate(t.created_at)} />
             </dl>
           </Card>
         </div>
@@ -116,10 +119,10 @@ export default async function TeacherProfilePage({ params }: { params: Promise<{
             {assignments.length === 0 ? (
               <p className="text-sm text-slate-500">No classes assigned yet. Use Manage classes to add some.</p>
             ) : (
-              <ul className="space-y-3">
+              <ul className="space-y-2 sm:space-y-3">
                 {assignments.map((a) => (
-                  <li key={a.className} className="rounded-2xl border border-slate-200 p-4">
-                    <p className="mb-3 font-semibold text-slate-900">{a.className}</p>
+                  <li key={a.className} className="rounded-xl border border-slate-200 p-3 sm:rounded-2xl sm:p-4">
+                    <p className="mb-2 font-semibold text-slate-900 sm:mb-3">{a.className}</p>
                     <Chips items={a.subjects} empty="No subjects." />
                   </li>
                 ))}

@@ -47,47 +47,44 @@ export function validateTeacherFields(input: TeacherFields) {
   };
 }
 
-// Every class and subject must belong to the school, and a class can only appear once
-export async function resolveAssignments(
-  supabase: SupabaseClient,
-  schoolId: string,
-  assignments: unknown
-) {
+// Turns the class and subject names chosen on screen into class and subject IDs.
+// Every class and subject must belong to the school, and each pair is only counted once.
+export async function resolveAssignments(supabase: SupabaseClient, schoolId: string, assignments: unknown) {
   const list = Array.isArray(assignments) ? (assignments as Assignment[]) : [];
-  if (list.length === 0) return { ok: true as const, rows: [] as { class_id: string; subjects: string[] }[] };
+  if (list.length === 0) return { ok: true as const, pairs: [] as { class_id: string; subject_id: string }[] };
 
   const { data, error } = await supabase
     .from("classes")
-    .select("id, class_name, class_subjects(subjects(subject_name))")
+    .select("id, class_name, class_subjects(subject_id, subjects(subject_name))")
     .eq("school_id", schoolId);
   if (error) return { ok: false as const, error: "Could not check the classes. Please try again." };
 
   const byName = new Map(
-    (data as any[]).map((c) => [
-      c.class_name as string,
-      {
-        id: c.id as string,
-        subjects: new Set<string>(
-          c.class_subjects.map((row: any) => row.subjects?.subject_name).filter(Boolean)
-        ),
-      },
-    ])
+    (data as any[]).map((c) => {
+      const subjects = new Map<string, string>();
+      for (const row of c.class_subjects) {
+        const subject = Array.isArray(row.subjects) ? row.subjects[0] : row.subjects;
+        if (subject?.subject_name) subjects.set(subject.subject_name as string, row.subject_id as string);
+      }
+      return [c.class_name as string, { id: c.id as string, subjects }] as const;
+    })
   );
 
-  const rows: { class_id: string; subjects: string[] }[] = [];
-  const seen = new Set<string>();
+  const pairs: { class_id: string; subject_id: string }[] = [];
+  const seenClasses = new Set<string>();
   for (const item of list) {
     const schoolClass = byName.get(item?.className);
     if (!schoolClass) return { ok: false as const, error: "Please choose classes from your school." };
-    if (seen.has(schoolClass.id)) return { ok: false as const, error: "A class can only be added once." };
-    seen.add(schoolClass.id);
+    if (seenClasses.has(schoolClass.id)) return { ok: false as const, error: "A class can only be added once." };
+    seenClasses.add(schoolClass.id);
 
-    const subjects = Array.isArray(item.subjects) ? [...new Set(item.subjects)] : [];
-    if (subjects.length === 0) return { ok: false as const, error: `Choose a subject for ${item.className}.` };
-    if (!subjects.every((name) => schoolClass.subjects.has(name))) {
-      return { ok: false as const, error: `Please choose subjects taught in ${item.className}.` };
+    const names = Array.isArray(item.subjects) ? [...new Set(item.subjects)] : [];
+    if (names.length === 0) return { ok: false as const, error: `Choose a subject for ${item.className}.` };
+    for (const name of names) {
+      const subjectId = schoolClass.subjects.get(name);
+      if (!subjectId) return { ok: false as const, error: `Please choose subjects taught in ${item.className}.` };
+      pairs.push({ class_id: schoolClass.id, subject_id: subjectId });
     }
-    rows.push({ class_id: schoolClass.id, subjects });
   }
-  return { ok: true as const, rows };
+  return { ok: true as const, pairs };
 }

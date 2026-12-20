@@ -27,7 +27,7 @@ export default function Hero() {
               Streamline Learning, Assessments &amp; <span className="text-[#0D9488]">Academic Workflow</span>
             </h1>
             <p className="mx-auto mt-6 max-w-lg text-base leading-8 text-[#64748B] sm:text-lg lg:mx-0">
-              Eduvora helps schools and training institutions manage assessments, monitor performance, and simplify academic operations from one modern platform.
+              Ekomee helps schools and training institutions manage assessments, monitor performance, and simplify academic operations from one modern platform.
             </p>
             <div className="mt-8 flex flex-col gap-4 sm:flex-row sm:justify-center lg:justify-start">
               <Link href="/register" className="rounded-2xl bg-[#0D9488] px-7 py-4 text-sm font-semibold text-white shadow-lg shadow-[#0D9488]/20 transition hover:bg-[#134E4A] active:scale-95">

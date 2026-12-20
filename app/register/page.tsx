@@ -19,7 +19,7 @@ export default async function RegisterPage() {
 
       {/* Header */}
       <h1 className="text-3xl lg:text-4xl font-bold">
-        Create Your Eduvora Account
+        Create Your Ekomee Account
       </h1>
 
       <p className="mt-1 text-sm pt-3 pb-8 text-[#64748B]">

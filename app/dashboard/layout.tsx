@@ -33,12 +33,14 @@ export default async function DashboardLayout({
   const logo = logoUrl(school.logo_path);
 
   return (
-    <div className="flex min-h-screen text-black bg-slate-50">
+    <div className="min-h-screen bg-[#f6f7fb] text-slate-900">
       <BrandTheme color={school.brand_color} />
-      <Sidebar schoolName={school.school_name} schoolCode={school.school_code} logoUrl={logo} />
-      <div className="flex-1 min-w-0">
-        <Header schoolName={school.school_name} schoolCode={school.school_code} logoUrl={logo} />
-        <main className="p-6">{children}</main>
+      <div className="flex min-h-screen">
+        <Sidebar schoolName={school.school_name} schoolCode={school.school_code} logoUrl={logo} />
+        <div className="min-w-0 flex-1">
+          <Header schoolName={school.school_name} schoolCode={school.school_code} logoUrl={logo} />
+          <main className="mx-auto w-full max-w-[1600px] p-4 sm:p-6 lg:p-8">{children}</main>
+        </div>
       </div>
     </div>
   );

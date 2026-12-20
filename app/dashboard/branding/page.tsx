@@ -10,10 +10,10 @@ export default async function BrandingPage() {
   if (!school) redirect("/no-access");
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Branding</h1>
-        <p className="mt-1 text-slate-500">Your logo and colour appear across your school&apos;s pages.</p>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Branding</h1>
+        <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500 sm:text-base">Your logo and colour appear across your school&apos;s pages.</p>
       </div>
       <BrandingForm
         mode="settings"

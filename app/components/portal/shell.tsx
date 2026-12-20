@@ -42,9 +42,6 @@ export function PortalShell({
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-700 font-bold text-white">
-              E
-            </div>
             <div className="min-w-0">
               <p className="truncate font-semibold">{schoolName}</p>
               <p className="truncate text-xs text-slate-500">{userName}</p>
@@ -88,7 +85,10 @@ export function PortalShell({
           </nav>
         )}
       </header>
-      <main className="mx-auto max-w-4xl space-y-6 px-4 py-6">{children}</main>
+      <main className="mx-auto min-h-[calc(100vh-110px)] max-w-4xl space-y-6 px-4 py-6">{children}</main>
+      <footer className="border-t border-slate-200 bg-white px-4 py-4 text-center text-xs text-slate-400">
+        powered by <span className="font-semibold text-slate-500">Ekomee</span>
+      </footer>
     </div>
   );
 }

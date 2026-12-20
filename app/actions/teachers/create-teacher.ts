@@ -68,11 +68,11 @@ export async function createTeacher(params: CreateTeacherParams) {
     });
 
     const { error: assignError } =
-      insertError || resolved.rows.length === 0
+      insertError || resolved.pairs.length === 0
         ? { error: insertError }
         : await supabaseAdmin
-            .from("teacher_classes")
-            .insert(resolved.rows.map((row) => ({ ...row, teacher_id: teacherId, school_id: school.id })));
+            .from("teacher_assignments")
+            .insert(resolved.pairs.map((pair) => ({ ...pair, teacher_id: teacherId, school_id: school.id })));
 
     if (insertError || assignError) {
       console.error("Save teacher failed", insertError ?? assignError);

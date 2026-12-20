@@ -40,12 +40,12 @@ export default async function StudentProfilePage({ params }: { params: Promise<{
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6">
       <Link href="/dashboard/students" className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-slate-900">
         <ArrowLeft size={16} aria-hidden /> All students
       </Link>
 
-      <section className="space-y-5 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <section className="space-y-5 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-7">
         <div className="flex items-center gap-4">
           <Avatar name={s.full_name} size={64} />
           <div className="min-w-0">

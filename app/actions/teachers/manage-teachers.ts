@@ -23,6 +23,7 @@ async function requireSchool() {
 function refresh(id: string) {
   revalidatePath("/dashboard/teachers");
   revalidatePath(`/dashboard/teachers/${id}`);
+  revalidatePath("/dashboard/subjects", "layout");
   revalidatePath("/dashboard");
 }
 
@@ -94,8 +95,8 @@ export async function setTeacherStatus(input: { id: string; status: "active" | "
   }
 }
 
-// Replaces a teacher's classes and subjects. New and changed rows are saved before
-// removed ones are deleted, so a failure never leaves a teacher with nothing.
+// Replaces a teacher's classes and subjects. New pairs are saved before removed ones
+// are deleted, so a failure never leaves a teacher with nothing.
 export async function saveTeacherAssignments(input: { id: string; assignments: Assignment[] }) {
   try {
     const ctx = await requireSchool();
@@ -114,35 +115,26 @@ export async function saveTeacherAssignments(input: { id: string; assignments: A
     if (!resolved.ok) return fail(resolved.error);
 
     const { data: existing, error: existingError } = await ctx.supabase
-      .from("teacher_classes")
-      .select("class_id")
-      .eq("teacher_id", input.id);
+      .from("teacher_assignments")
+      .select("id, class_id, subject_id")
+      .eq("teacher_id", input.id)
+      .eq("school_id", ctx.schoolId);
     if (existingError) return fail("Could not load current assignments. Please try again.");
-    const current = new Set((existing ?? []).map((row) => row.class_id as string));
-    const wanted = new Set(resolved.rows.map((row) => row.class_id));
 
-    const additions = resolved.rows.filter((row) => !current.has(row.class_id));
+    const key = (classId: string, subjectId: string) => `${classId}:${subjectId}`;
+    const have = new Set((existing ?? []).map((row) => key(row.class_id, row.subject_id)));
+    const wanted = new Set(resolved.pairs.map((pair) => key(pair.class_id, pair.subject_id)));
+
+    const additions = resolved.pairs.filter((pair) => !have.has(key(pair.class_id, pair.subject_id)));
     if (additions.length > 0) {
       const { error } = await ctx.supabase
-        .from("teacher_classes")
-        .insert(additions.map((row) => ({ ...row, teacher_id: input.id, school_id: ctx.schoolId })));
+        .from("teacher_assignments")
+        .insert(additions.map((pair) => ({ ...pair, teacher_id: input.id, school_id: ctx.schoolId })));
       if (error) throw error;
     }
-    for (const row of resolved.rows.filter((r) => current.has(r.class_id))) {
-      const { error } = await ctx.supabase
-        .from("teacher_classes")
-        .update({ subjects: row.subjects })
-        .eq("teacher_id", input.id)
-        .eq("class_id", row.class_id);
-      if (error) throw error;
-    }
-    const removed = [...current].filter((classId) => !wanted.has(classId));
-    if (removed.length > 0) {
-      const { error } = await ctx.supabase
-        .from("teacher_classes")
-        .delete()
-        .eq("teacher_id", input.id)
-        .in("class_id", removed);
+    const removals = (existing ?? []).filter((row) => !wanted.has(key(row.class_id, row.subject_id))).map((row) => row.id as string);
+    if (removals.length > 0) {
+      const { error } = await ctx.supabase.from("teacher_assignments").delete().in("id", removals).eq("school_id", ctx.schoolId);
       if (error) throw error;
     }
 

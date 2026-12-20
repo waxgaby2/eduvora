@@ -4,15 +4,15 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
-import { LayoutDashboard, GraduationCap, Users, BookOpen, ClipboardList, Calendar, Palette, Settings, LogOut } from "lucide-react";
+import { LayoutDashboard, GraduationCap, Users, Library, BookOpen, ClipboardList, Calendar, Palette, Settings, LogOut } from "lucide-react";
 import { createClient } from "@/app/lib/client";
-import { SchoolMark } from "./schoolmark";
 
 // Add an href when a page is built
 const menuItems = [
   { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { name: "Students", href: "/dashboard/students", icon: GraduationCap },
   { name: "Teachers", href: "/dashboard/teachers", icon: Users },
+  { name: "Subjects", href: "/dashboard/subjects", icon: Library },
   { name: "Classes", icon: BookOpen },
   { name: "Attendance", icon: ClipboardList },
   { name: "Calendar", icon: Calendar },
@@ -22,7 +22,6 @@ const menuItems = [
 
 export function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
-  // Sub-pages such as a student profile keep their section highlighted
   const isActive = (href: string) =>
     href === "/dashboard" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 
@@ -35,9 +34,9 @@ export function NavList({ onNavigate }: { onNavigate?: () => void }) {
               href={href}
               onClick={onNavigate}
               aria-current={isActive(href) ? "page" : undefined}
-              className={`flex items-center gap-3 rounded-2xl px-4 py-3 font-medium focus-visible:ring-2 focus-visible:ring-[var(--brand,#4338ca)] ${
+              className={`flex items-center gap-3 rounded-2xl px-4 py-3 font-medium focus-visible:ring-2 focus-visible:ring-[var(--brand)] ${
                 isActive(href)
-                  ? "bg-[var(--brand-soft,#eef2ff)] text-[var(--brand,#4338ca)]"
+                  ? "bg-[var(--brand-soft)] text-[var(--brand)]"
                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               }`}
             >
@@ -57,15 +56,7 @@ export function NavList({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-export function SchoolCard({
-  schoolName,
-  schoolCode,
-  logoUrl,
-}: {
-  schoolName: string;
-  schoolCode: string;
-  logoUrl?: string | null;
-}) {
+export function LogoutButton() {
   const [pending, setPending] = useState(false);
 
   async function handleLogout() {
@@ -82,24 +73,15 @@ export function SchoolCard({
 
   return (
     <div className="border-t border-slate-200 p-4">
-      <div className="rounded-3xl bg-slate-50 p-4">
-        <div className="flex items-center gap-3">
-          <SchoolMark name={schoolName} logo={logoUrl} size={48} />
-          <div className="min-w-0">
-            <h3 className="truncate text-sm font-semibold text-slate-900">{schoolName}</h3>
-            <p className="text-xs text-slate-500">School Code: {schoolCode}</p>
-          </div>
-        </div>
-        <button
+      <button
           type="button"
           onClick={handleLogout}
           disabled={pending}
-          className="mt-4 flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-red-100 py-3 text-sm font-medium text-red-500 transition hover:bg-red-50 disabled:opacity-50"
+          className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-red-100 py-3 text-sm font-medium text-red-500 transition hover:bg-red-50 disabled:opacity-50"
         >
           <LogOut size={18} aria-hidden />
           {pending ? "Logging out..." : "Logout"}
-        </button>
-      </div>
+      </button>
     </div>
   );
 }
