@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { DOBPicker } from "../dob";
 import { GenderSelect } from "../gender";
-import { ClassSelect } from "../classselect";
+import { ClassPicker } from "./class-picker";
 import { Field, FormSection, SubmitBar, inputClass } from "../field";
 import { createStudent } from "@/app/actions/students/create-students";
-import { createClient } from "@/app/lib/client";
 
 const EMPTY = { fullName: "", className: "", email: "", password: "", address: "", parent_name: "", parent_number: "" };
 
@@ -20,29 +19,11 @@ export default function AddStudents({
   onPendingChange?: (pending: boolean) => void;
 }) {
   const [values, setValues] = useState(EMPTY);
+  const [classId, setClassId] = useState("");
   const [dob, setDob] = useState<Date | undefined>();
   const [gender, setGender] = useState("");
   const [loading, setLoading] = useState(false);
-  // null while loading
-  const [classes, setClasses] = useState<string[] | null>(null);
-  const [classError, setClassError] = useState(false);
   const router = useRouter();
-
-  useEffect(() => {
-    async function loadClasses() {
-      const { data, error } = await createClient()
-        .from("classes")
-        .select("class_name")
-        .eq("school_id", schoolId);
-      if (error) throw error;
-      setClasses(
-        data
-          .map((c) => c.class_name as string)
-          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-      );
-    }
-    loadClasses().catch(() => setClassError(true));
-  }, [schoolId]);
 
   const update = (key: keyof typeof EMPTY, value: string) =>
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -70,6 +51,7 @@ export default function AddStudents({
       }
       toast.success(`Student created successfully (${result.studentCode})`);
       setValues(EMPTY);
+      setClassId("");
       setGender("");
       setDob(undefined);
       router.refresh();
@@ -80,14 +62,6 @@ export default function AddStudents({
       onPendingChange?.(false);
     }
   }
-
-  const classPlaceholder = classError
-    ? "Could not load classes"
-    : classes === null
-      ? "Loading classes..."
-      : classes.length === 0
-        ? "No classes yet"
-        : "Select class";
 
   return (
     <form onSubmit={handleSubmit} aria-busy={loading} className="max-h-[70vh] overflow-y-auto p-1">
@@ -103,19 +77,18 @@ export default function AddStudents({
             <input type="password" required minLength={8} value={values.password} onChange={(e) => update("password", e.target.value)} className={inputClass.replace("mt-1.5 ", "")} />
           </Field>
 
-          <Field label="Class" required>
-            <ClassSelect
-              value={values.className}
-              onChange={(value) => update("className", value)}
-              classes={classes ?? []}
-              placeholder={classPlaceholder}
-            />
-          </Field>
-          {classError && (
-            <p role="alert" className="text-sm text-red-500">
-              Close this window and open it again to retry.
-            </p>
-          )}
+          <div className="text-sm font-medium text-slate-700">
+            Class<span className="text-red-500"> *</span>
+            <div className="mt-1.5">
+              <ClassPicker
+                value={classId}
+                onChange={(id, name) => {
+                  setClassId(id);
+                  update("className", name);
+                }}
+              />
+            </div>
+          </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Gender">
@@ -144,7 +117,7 @@ export default function AddStudents({
         <SubmitBar>
           <button
             type="submit"
-            disabled={!classes?.length}
+            disabled={!values.className}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-700 py-3 font-medium text-white transition hover:bg-indigo-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading && <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />}
