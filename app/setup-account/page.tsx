@@ -7,10 +7,11 @@ import { toast } from "sonner";
 import { createClient } from "../lib/client";
 import { createClasses } from "../actions/schoolSetup/addClasses";
 
+// The usual Nigerian structure, offered as a starting point only. Arms and streams come later under Classes.
 const SCHOOL_CLASSES: Record<string, string[]> = {
   Nursery: ["Nursery 1", "Nursery 2"],
   Primary: ["Primary 1", "Primary 2", "Primary 3", "Primary 4", "Primary 5", "Primary 6"],
-  Secondary: ["JSS1", "JSS2", "JSS3", "SSS1", "SSS2", "SSS3"],
+  Secondary: ["JSS 1", "JSS 2", "JSS 3", "SS 1", "SS 2", "SS 3"],
 };
 const STANDARD = Object.values(SCHOOL_CLASSES).flat();
 
@@ -93,7 +94,7 @@ export default function SetupAcc() {
         <div className="space-y-2 text-center">
           <p className="text-sm font-medium text-indigo-700">Step 1 of 2</p>
           <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">Set Up Your School</h1>
-          <p className="text-slate-600">Choose the classes your school has. You&apos;ll add subjects next.</p>
+          <p className="text-slate-600">Choose the class levels your school has. You can add arms, streams or more levels later under Classes.</p>
         </div>
 
         <fieldset disabled={loading} className="min-w-0 space-y-6">
@@ -108,12 +109,12 @@ export default function SetupAcc() {
 
           <section className="space-y-5 rounded-2xl bg-white p-5 shadow-sm sm:p-6">
             <div className="flex items-baseline justify-between gap-3">
-              <h2 className="text-lg font-semibold text-slate-900">Classes</h2>
+              <h2 className="text-lg font-semibold text-slate-900">Class levels</h2>
               <span className="text-sm text-slate-500">{selected.length} selected</span>
             </div>
 
             {available.length === 0 && (
-              <p className="text-sm text-slate-500">Pick a school type above, or add your own classes below.</p>
+              <p className="text-sm text-slate-500">Pick a school type above, or add your own levels below.</p>
             )}
 
             {available.length > 0 && (
@@ -135,7 +136,7 @@ export default function SetupAcc() {
                     addCustomClass();
                   }
                 }}
-                placeholder="Add custom class"
+                placeholder="Add your own level"
                 className="min-w-0 flex-1 rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-indigo-700 focus:ring-2 focus:ring-indigo-200"
               />
               <button type="button" onClick={addCustomClass} className="cursor-pointer rounded-xl bg-indigo-700 px-5 text-sm font-medium text-white hover:bg-indigo-800">
@@ -153,7 +154,7 @@ export default function SetupAcc() {
                     onClick={() => setSelected((prev) => toggle(prev, item))}
                     className="cursor-pointer rounded-full bg-indigo-100 px-3 py-1 text-sm text-indigo-700 hover:bg-indigo-200"
                   >
-                    {item} ×
+                    {item} \u00d7
                   </button>
                 ))}
               </div>
