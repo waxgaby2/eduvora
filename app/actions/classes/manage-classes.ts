@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/app/lib/supabase/server";
-import { SECTIONS, roomName } from "@/app/lib/class-structure";
+import { SECTIONS, isSenior, placementMessage } from "@/app/lib/class-structure";
 
 const fail = (error: string) => ({ success: false as const, error });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,360 +33,285 @@ const clean = (value: unknown, min: number, max: number) => {
   return text.length >= min && text.length <= max ? text : null;
 };
 
-const duplicate = (error: { message?: string }) =>
-  error.message?.includes("classes_room_key")
-    ? "That arm already exists in this level or stream."
-    : "A class with that name already exists.";
-
 function sortFor(section: string, name: string) {
   const rank: Record<string, number> = { nursery: 1, primary: 2, junior_secondary: 3, senior_secondary: 4, other: 5 };
   const digits = name.match(/[0-9]+/)?.[0] ?? "0";
   return (rank[section] ?? 5) * 100 + parseInt(digits.slice(0, 6), 10);
 }
 
-async function activeStudentCount(ctx: Ctx, classIds: string[]) {
-  if (classIds.length === 0) return 0;
-  const { count, error } = await ctx.supabase
+async function classOf(ctx: Ctx, id: string) {
+  if (!UUID.test(id)) return null;
+  const { data } = await ctx.supabase
+    .from("classes")
+    .select("id, class_name, section, is_active")
+    .eq("id", id)
+    .eq("school_id", ctx.schoolId)
+    .maybeSingle();
+  return data as { id: string; class_name: string; section: string; is_active: boolean } | null;
+}
+
+async function activeStudentCount(ctx: Ctx, filter: { classId: string; armId?: string; departmentId?: string }) {
+  let query = ctx.supabase
     .from("students")
     .select("id", { count: "exact", head: true })
     .eq("school_id", ctx.schoolId)
     .eq("status", "active")
-    .in("class_id", classIds);
+    .eq("class_id", filter.classId);
+  if (filter.armId) query = query.eq("arm_id", filter.armId);
+  if (filter.departmentId) query = query.eq("department_id", filter.departmentId);
+  const { count, error } = await query;
   if (error) throw error;
   return count ?? 0;
 }
 
-async function endClassTeachers(ctx: Ctx, classIds: string[]) {
-  if (classIds.length === 0) return;
-  await ctx.supabase
-    .from("class_teachers")
-    .update({ ended_at: new Date().toISOString() })
-    .in("class_id", classIds)
-    .is("ended_at", null);
+async function endClassTeachers(ctx: Ctx, classId: string, armId?: string) {
+  let query = ctx.supabase.from("class_teachers").update({ ended_at: new Date().toISOString() }).eq("class_id", classId).is("ended_at", null);
+  if (armId) query = query.eq("arm_id", armId);
+  await query;
 }
 
-// Classrooms still carrying their automatic name follow a renamed level or stream
-async function renameFollowers(
-  ctx: Ctx,
-  levelId: string,
-  before: { level: string; streams: Record<string, string> },
-  after: { level: string; streams: Record<string, string> }
-) {
-  const { data } = await ctx.supabase
-    .from("classes")
-    .select("id, class_name, arm, stream_id")
-    .eq("level_id", levelId)
-    .eq("school_id", ctx.schoolId);
-  for (const room of data ?? []) {
-    const oldName = roomName(before.level, room.stream_id ? before.streams[room.stream_id] : null, room.arm);
-    if (room.class_name !== oldName) continue;
-    const newName = roomName(after.level, room.stream_id ? after.streams[room.stream_id] : null, room.arm);
-    await ctx.supabase.from("classes").update({ class_name: newName }).eq("id", room.id);
-  }
-}
+// ---- classes ----
 
-async function streamNames(ctx: Ctx, levelId: string) {
-  const { data } = await ctx.supabase.from("class_streams").select("id, name").eq("level_id", levelId);
-  return Object.fromEntries((data ?? []).map((s) => [s.id as string, s.name as string]));
-}
-
-export async function createLevel(input: { name: string; section: string; createRoom: boolean }) {
+export async function createClass(input: { name: string; section: string }) {
   try {
     const ctx = await requireSchool();
     if (!ctx) return fail("You are not allowed to do that.");
     const name = clean(input.name, 2, 40);
-    if (!name) return fail("Enter a level name of 2 to 40 characters.");
+    if (!name) return fail("Enter a class name of 2 to 40 characters.");
     if (!SECTIONS.some((s) => s.value === input.section)) return fail("Choose a school section.");
 
-    const { data: level, error } = await ctx.supabase
-      .from("class_levels")
-      .insert({ school_id: ctx.schoolId, name, section: input.section, sort_order: sortFor(input.section, name) })
-      .select("id")
-      .single();
-    if (error) {
-      if (error.code === "23505") return fail("A class level with that name already exists.");
-      throw error;
-    }
-
-    if (input.createRoom) {
-      const { error: roomError } = await ctx.supabase
-        .from("classes")
-        .insert({ school_id: ctx.schoolId, class_name: name, level_id: level.id });
-      if (roomError) {
-        await ctx.supabase.from("class_levels").delete().eq("id", level.id);
-        return fail(roomError.code === "23505" ? duplicate(roomError) : "Could not add the class. Please try again.");
-      }
-    }
-    refresh();
-    return { success: true as const };
-  } catch (error) {
-    console.error("createLevel failed", error);
-    return fail("Something went wrong. Please try again.");
-  }
-}
-
-export async function updateLevel(input: { id: string; name: string; section: string }) {
-  try {
-    const ctx = await requireSchool();
-    if (!ctx) return fail("You are not allowed to do that.");
-    if (!UUID.test(input.id)) return fail("Level not found.");
-    const name = clean(input.name, 2, 40);
-    if (!name) return fail("Enter a level name of 2 to 40 characters.");
-    if (!SECTIONS.some((s) => s.value === input.section)) return fail("Choose a school section.");
-
-    const { data: old } = await ctx.supabase.from("class_levels").select("name").eq("id", input.id).eq("school_id", ctx.schoolId).maybeSingle();
-    if (!old) return fail("Level not found.");
-    const streams = await streamNames(ctx, input.id);
-
-    const { error } = await ctx.supabase
-      .from("class_levels")
-      .update({ name, section: input.section, sort_order: sortFor(input.section, name) })
-      .eq("id", input.id)
-      .eq("school_id", ctx.schoolId);
-    if (error) {
-      if (error.code === "23505") return fail("A class level with that name already exists.");
-      throw error;
-    }
-    if (old.name !== name) await renameFollowers(ctx, input.id, { level: old.name, streams }, { level: name, streams });
-    refresh();
-    return { success: true as const };
-  } catch (error) {
-    console.error("updateLevel failed", error);
-    return fail("Could not save the level. Please try again.");
-  }
-}
-
-// Deactivating hides a whole level, but only once nobody is enrolled in it
-export async function setLevelActive(input: { id: string; active: boolean }) {
-  try {
-    const ctx = await requireSchool();
-    if (!ctx) return fail("You are not allowed to do that.");
-    if (!UUID.test(input.id)) return fail("Level not found.");
-
-    const { data: level } = await ctx.supabase.from("class_levels").select("id").eq("id", input.id).eq("school_id", ctx.schoolId).maybeSingle();
-    if (!level) return fail("Level not found.");
-
-    if (input.active) {
-      const { error } = await ctx.supabase.from("class_levels").update({ is_active: true }).eq("id", input.id);
-      if (error) throw error;
-    } else {
-      const { data: rooms } = await ctx.supabase.from("classes").select("id").eq("level_id", input.id).eq("school_id", ctx.schoolId);
-      const ids = (rooms ?? []).map((r) => r.id as string);
-      const enrolled = await activeStudentCount(ctx, ids);
-      if (enrolled > 0) return fail(`${enrolled} student(s) are still in this level. Move them to another class first.`);
-      await endClassTeachers(ctx, ids);
-      if (ids.length) await ctx.supabase.from("classes").update({ is_active: false }).in("id", ids);
-      await ctx.supabase.from("class_streams").update({ is_active: false }).eq("level_id", input.id);
-      const { error } = await ctx.supabase.from("class_levels").update({ is_active: false }).eq("id", input.id);
-      if (error) throw error;
-    }
-    refresh();
-    return { success: true as const };
-  } catch (error) {
-    console.error("setLevelActive failed", error);
-    return fail("Could not update the level. Please try again.");
-  }
-}
-
-export async function createStream(input: { levelId: string; name: string }) {
-  try {
-    const ctx = await requireSchool();
-    if (!ctx) return fail("You are not allowed to do that.");
-    if (!UUID.test(input.levelId)) return fail("Level not found.");
-    const name = clean(input.name, 1, 30);
-    if (!name) return fail("Enter a stream name of up to 30 characters.");
-
-    const { data: level } = await ctx.supabase.from("class_levels").select("id").eq("id", input.levelId).eq("school_id", ctx.schoolId).maybeSingle();
-    if (!level) return fail("Level not found.");
-
-    const { error } = await ctx.supabase.from("class_streams").insert({ school_id: ctx.schoolId, level_id: input.levelId, name });
-    if (error) {
-      if (error.code === "23505") return fail("That stream already exists in this level.");
-      throw error;
-    }
-    refresh();
-    return { success: true as const };
-  } catch (error) {
-    console.error("createStream failed", error);
-    return fail("Could not add the stream. Please try again.");
-  }
-}
-
-export async function updateStream(input: { id: string; name: string }) {
-  try {
-    const ctx = await requireSchool();
-    if (!ctx) return fail("You are not allowed to do that.");
-    if (!UUID.test(input.id)) return fail("Stream not found.");
-    const name = clean(input.name, 1, 30);
-    if (!name) return fail("Enter a stream name of up to 30 characters.");
-
-    const { data: stream } = await ctx.supabase
-      .from("class_streams")
-      .select("id, level_id, name, class_levels(name)")
-      .eq("id", input.id)
-      .eq("school_id", ctx.schoolId)
-      .maybeSingle();
-    if (!stream) return fail("Stream not found.");
-    const levelName = ((Array.isArray(stream.class_levels) ? stream.class_levels[0] : stream.class_levels) as { name: string }).name;
-    const before = await streamNames(ctx, stream.level_id);
-
-    const { error } = await ctx.supabase.from("class_streams").update({ name }).eq("id", input.id).eq("school_id", ctx.schoolId);
-    if (error) {
-      if (error.code === "23505") return fail("That stream already exists in this level.");
-      throw error;
-    }
-    await renameFollowers(ctx, stream.level_id, { level: levelName, streams: before }, { level: levelName, streams: { ...before, [input.id]: name } });
-    refresh();
-    return { success: true as const };
-  } catch (error) {
-    console.error("updateStream failed", error);
-    return fail("Could not save the stream. Please try again.");
-  }
-}
-
-export async function setStreamActive(input: { id: string; active: boolean }) {
-  try {
-    const ctx = await requireSchool();
-    if (!ctx) return fail("You are not allowed to do that.");
-    if (!UUID.test(input.id)) return fail("Stream not found.");
-
-    const { data: stream } = await ctx.supabase.from("class_streams").select("id").eq("id", input.id).eq("school_id", ctx.schoolId).maybeSingle();
-    if (!stream) return fail("Stream not found.");
-
-    if (!input.active) {
-      const { data: rooms } = await ctx.supabase.from("classes").select("id").eq("stream_id", input.id).eq("school_id", ctx.schoolId);
-      const ids = (rooms ?? []).map((r) => r.id as string);
-      const enrolled = await activeStudentCount(ctx, ids);
-      if (enrolled > 0) return fail(`${enrolled} student(s) are still in this stream. Move them to another class first.`);
-      await endClassTeachers(ctx, ids);
-      if (ids.length) await ctx.supabase.from("classes").update({ is_active: false }).in("id", ids);
-    }
-    const { error } = await ctx.supabase.from("class_streams").update({ is_active: input.active }).eq("id", input.id);
-    if (error) throw error;
-    refresh();
-    return { success: true as const };
-  } catch (error) {
-    console.error("setStreamActive failed", error);
-    return fail("Could not update the stream. Please try again.");
-  }
-}
-
-// A classroom: a level, optionally a stream, optionally an arm
-export async function createRoom(input: { levelId: string; streamId?: string; arm?: string; displayName?: string }) {
-  try {
-    const ctx = await requireSchool();
-    if (!ctx) return fail("You are not allowed to do that.");
-    if (!UUID.test(input.levelId)) return fail("Level not found.");
-    const streamId = input.streamId && UUID.test(input.streamId) ? input.streamId : null;
-    const arm = clean(input.arm, 1, 30);
-
-    const { data: level } = await ctx.supabase.from("class_levels").select("name, is_active").eq("id", input.levelId).eq("school_id", ctx.schoolId).maybeSingle();
-    if (!level) return fail("Level not found.");
-    if (!level.is_active) return fail("Reactivate this level before adding classes to it.");
-    let streamName: string | null = null;
-    if (streamId) {
-      const { data: stream } = await ctx.supabase.from("class_streams").select("name").eq("id", streamId).eq("level_id", input.levelId).maybeSingle();
-      if (!stream) return fail("That stream does not belong to this level.");
-      streamName = stream.name as string;
-    }
-
-    const name = clean(input.displayName, 2, 60) ?? roomName(level.name, streamName, arm);
     const { error } = await ctx.supabase
       .from("classes")
-      .insert({ school_id: ctx.schoolId, class_name: name, level_id: input.levelId, stream_id: streamId, arm });
+      .insert({ school_id: ctx.schoolId, class_name: name, section: input.section, sort_order: sortFor(input.section, name) });
     if (error) {
-      if (error.code === "23505") return fail(duplicate(error));
+      if (error.code === "23505") return fail("A class with that name already exists.");
       throw error;
     }
     refresh();
     return { success: true as const };
   } catch (error) {
-    console.error("createRoom failed", error);
+    console.error("createClass failed", error);
     return fail("Could not add the class. Please try again.");
   }
 }
 
-export async function updateRoom(input: { id: string; displayName: string; arm?: string; streamId?: string }) {
+export async function updateClass(input: { id: string; name: string; section: string }) {
   try {
     const ctx = await requireSchool();
     if (!ctx) return fail("You are not allowed to do that.");
-    if (!UUID.test(input.id)) return fail("Class not found.");
-    const name = clean(input.displayName, 2, 60);
-    if (!name) return fail("Enter a class name of 2 to 60 characters.");
-    const streamId = input.streamId && UUID.test(input.streamId) ? input.streamId : null;
+    const room = await classOf(ctx, input.id);
+    if (!room) return fail("Class not found.");
+    const name = clean(input.name, 2, 40);
+    if (!name) return fail("Enter a class name of 2 to 40 characters.");
+    if (!SECTIONS.some((s) => s.value === input.section)) return fail("Choose a school section.");
 
-    // The renamed class keeps its students: they are linked by ID
-    const { data, error } = await ctx.supabase
+    if (isSenior(room.section) && !isSenior(input.section)) {
+      const { count } = await ctx.supabase.from("class_departments").select("id", { count: "exact", head: true }).eq("class_id", room.id);
+      if ((count ?? 0) > 0) return fail("This class has departments, so it must stay in Senior Secondary.");
+    }
+
+    // Students, subjects and teachers are linked by ID, so a rename changes nothing else
+    const { error } = await ctx.supabase
       .from("classes")
-      .update({ class_name: name, arm: clean(input.arm, 1, 30), stream_id: streamId })
-      .eq("id", input.id)
-      .eq("school_id", ctx.schoolId)
-      .select("id");
+      .update({ class_name: name, section: input.section, sort_order: sortFor(input.section, name) })
+      .eq("id", room.id)
+      .eq("school_id", ctx.schoolId);
     if (error) {
-      if (error.code === "23505") return fail(duplicate(error));
-      if (error.code === "23503") return fail("That stream does not belong to this level.");
+      if (error.code === "23505") return fail("A class with that name already exists.");
       throw error;
     }
-    if (!data?.length) return fail("Class not found.");
     refresh();
     return { success: true as const };
   } catch (error) {
-    console.error("updateRoom failed", error);
+    console.error("updateClass failed", error);
     return fail("Could not save the class. Please try again.");
   }
 }
 
-// Classes are never deleted. Deactivating needs an empty class so students keep a real classroom.
-export async function setRoomActive(input: { id: string; active: boolean }) {
+// Classes are never deleted. Deactivating needs an empty class so every student keeps a real class.
+export async function setClassActive(input: { id: string; active: boolean }) {
   try {
     const ctx = await requireSchool();
     if (!ctx) return fail("You are not allowed to do that.");
-    if (!UUID.test(input.id)) return fail("Class not found.");
-
-    const { data: room } = await ctx.supabase
-      .from("classes")
-      .select("id, class_levels(is_active)")
-      .eq("id", input.id)
-      .eq("school_id", ctx.schoolId)
-      .maybeSingle();
+    const room = await classOf(ctx, input.id);
     if (!room) return fail("Class not found.");
 
     if (!input.active) {
-      const enrolled = await activeStudentCount(ctx, [input.id]);
-      if (enrolled > 0) return fail(`${enrolled} student(s) are still in this class. Move them to another class first.`);
-      await endClassTeachers(ctx, [input.id]);
-    } else {
-      const level = Array.isArray(room.class_levels) ? room.class_levels[0] : room.class_levels;
-      if (level && (level as { is_active: boolean }).is_active === false) return fail("Reactivate its level first.");
+      const enrolled = await activeStudentCount(ctx, { classId: room.id });
+      if (enrolled > 0) return fail(`${enrolled} student(s) are still in this class. Move or promote them first.`);
+      await endClassTeachers(ctx, room.id);
     }
-    const { error } = await ctx.supabase.from("classes").update({ is_active: input.active }).eq("id", input.id).eq("school_id", ctx.schoolId);
+    const { error } = await ctx.supabase.from("classes").update({ is_active: input.active }).eq("id", room.id).eq("school_id", ctx.schoolId);
     if (error) throw error;
     refresh();
     return { success: true as const };
   } catch (error) {
-    console.error("setRoomActive failed", error);
+    console.error("setClassActive failed", error);
     return fail("Could not update the class. Please try again.");
   }
 }
 
-// One current class teacher per class; the same teacher may look after several classes
-export async function assignClassTeacher(input: { classId: string; teacherId: string | null }) {
+// ---- arms ----
+
+export async function createArm(input: { classId: string; name: string }) {
   try {
     const ctx = await requireSchool();
     if (!ctx) return fail("You are not allowed to do that.");
-    if (!UUID.test(input.classId)) return fail("Class not found.");
-    if (input.teacherId !== null && !UUID.test(input.teacherId)) return fail("Teacher not found.");
+    const room = await classOf(ctx, input.classId);
+    if (!room) return fail("Class not found.");
+    if (!room.is_active) return fail("Reactivate this class before adding arms.");
+    const name = clean(input.name, 1, 30);
+    if (!name) return fail("Enter an arm name of up to 30 characters.");
 
-    const { data: room } = await ctx.supabase.from("classes").select("is_active").eq("id", input.classId).eq("school_id", ctx.schoolId).maybeSingle();
+    const { error } = await ctx.supabase.from("class_arms").insert({ school_id: ctx.schoolId, class_id: room.id, name });
+    if (error) {
+      if (error.code === "23505") return fail("That arm already exists in this class.");
+      throw error;
+    }
+    refresh();
+    return { success: true as const };
+  } catch (error) {
+    console.error("createArm failed", error);
+    return fail("Could not add the arm. Please try again.");
+  }
+}
+
+export async function updateArm(input: { id: string; name: string }) {
+  try {
+    const ctx = await requireSchool();
+    if (!ctx) return fail("You are not allowed to do that.");
+    if (!UUID.test(input.id)) return fail("Arm not found.");
+    const name = clean(input.name, 1, 30);
+    if (!name) return fail("Enter an arm name of up to 30 characters.");
+
+    const { data, error } = await ctx.supabase.from("class_arms").update({ name }).eq("id", input.id).eq("school_id", ctx.schoolId).select("id");
+    if (error) {
+      if (error.code === "23505") return fail("That arm already exists in this class.");
+      throw error;
+    }
+    if (!data?.length) return fail("Arm not found.");
+    refresh();
+    return { success: true as const };
+  } catch (error) {
+    console.error("updateArm failed", error);
+    return fail("Could not save the arm. Please try again.");
+  }
+}
+
+export async function setArmActive(input: { id: string; active: boolean }) {
+  try {
+    const ctx = await requireSchool();
+    if (!ctx) return fail("You are not allowed to do that.");
+    if (!UUID.test(input.id)) return fail("Arm not found.");
+    const { data: arm } = await ctx.supabase.from("class_arms").select("id, class_id").eq("id", input.id).eq("school_id", ctx.schoolId).maybeSingle();
+    if (!arm) return fail("Arm not found.");
+
+    if (!input.active) {
+      const enrolled = await activeStudentCount(ctx, { classId: arm.class_id, armId: arm.id });
+      if (enrolled > 0) return fail(`${enrolled} student(s) are still in this arm. Move them to another arm first.`);
+      await endClassTeachers(ctx, arm.class_id, arm.id);
+    }
+    const { error } = await ctx.supabase.from("class_arms").update({ is_active: input.active }).eq("id", input.id);
+    if (error) throw error;
+    refresh();
+    return { success: true as const };
+  } catch (error) {
+    console.error("setArmActive failed", error);
+    return fail("Could not update the arm. Please try again.");
+  }
+}
+
+// ---- departments (senior secondary only) ----
+
+export async function createDepartment(input: { classId: string; name: string }) {
+  try {
+    const ctx = await requireSchool();
+    if (!ctx) return fail("You are not allowed to do that.");
+    const room = await classOf(ctx, input.classId);
+    if (!room) return fail("Class not found.");
+    if (!isSenior(room.section)) return fail("Departments are only available for senior secondary classes.");
+    const name = clean(input.name, 1, 30);
+    if (!name) return fail("Enter a department name of up to 30 characters.");
+
+    const { error } = await ctx.supabase.from("class_departments").insert({ school_id: ctx.schoolId, class_id: room.id, name });
+    if (error) {
+      if (error.code === "23505") return fail("That department already exists in this class.");
+      throw error;
+    }
+    refresh();
+    return { success: true as const };
+  } catch (error) {
+    console.error("createDepartment failed", error);
+    return fail("Could not add the department. Please try again.");
+  }
+}
+
+export async function updateDepartment(input: { id: string; name: string }) {
+  try {
+    const ctx = await requireSchool();
+    if (!ctx) return fail("You are not allowed to do that.");
+    if (!UUID.test(input.id)) return fail("Department not found.");
+    const name = clean(input.name, 1, 30);
+    if (!name) return fail("Enter a department name of up to 30 characters.");
+
+    const { data, error } = await ctx.supabase.from("class_departments").update({ name }).eq("id", input.id).eq("school_id", ctx.schoolId).select("id");
+    if (error) {
+      if (error.code === "23505") return fail("That department already exists in this class.");
+      throw error;
+    }
+    if (!data?.length) return fail("Department not found.");
+    refresh();
+    return { success: true as const };
+  } catch (error) {
+    console.error("updateDepartment failed", error);
+    return fail("Could not save the department. Please try again.");
+  }
+}
+
+export async function setDepartmentActive(input: { id: string; active: boolean }) {
+  try {
+    const ctx = await requireSchool();
+    if (!ctx) return fail("You are not allowed to do that.");
+    if (!UUID.test(input.id)) return fail("Department not found.");
+    const { data: department } = await ctx.supabase.from("class_departments").select("id, class_id").eq("id", input.id).eq("school_id", ctx.schoolId).maybeSingle();
+    if (!department) return fail("Department not found.");
+
+    if (!input.active) {
+      const enrolled = await activeStudentCount(ctx, { classId: department.class_id, departmentId: department.id });
+      if (enrolled > 0) return fail(`${enrolled} student(s) are still in this department. Move them first.`);
+    }
+    const { error } = await ctx.supabase.from("class_departments").update({ is_active: input.active }).eq("id", input.id);
+    if (error) throw error;
+    refresh();
+    return { success: true as const };
+  } catch (error) {
+    console.error("setDepartmentActive failed", error);
+    return fail("Could not update the department. Please try again.");
+  }
+}
+
+// ---- class teachers, placement and subjects ----
+
+// One current class teacher per class, or per arm when the class has arms. A teacher may have several.
+export async function assignClassTeacher(input: { classId: string; armId: string | null; teacherId: string | null }) {
+  try {
+    const ctx = await requireSchool();
+    if (!ctx) return fail("You are not allowed to do that.");
+    const room = await classOf(ctx, input.classId);
     if (!room) return fail("Class not found.");
     if (!room.is_active) return fail("Reactivate this class before assigning a class teacher.");
+    if (input.armId !== null && !UUID.test(input.armId)) return fail("Arm not found.");
+    if (input.teacherId !== null && !UUID.test(input.teacherId)) return fail("Teacher not found.");
+
+    const { data: arms } = await ctx.supabase.from("class_arms").select("id").eq("class_id", room.id).eq("is_active", true);
+    if ((arms ?? []).length > 0 && input.armId === null) return fail("This class has arms, so choose a class teacher for each arm.");
+
     if (input.teacherId) {
       const { data: teacher } = await ctx.supabase.from("teachers").select("status").eq("id", input.teacherId).eq("school_id", ctx.schoolId).maybeSingle();
       if (!teacher) return fail("Teacher not found.");
       if (teacher.status !== "active") return fail("Only active teachers can be class teachers.");
     }
-
-    const { error } = await ctx.supabase.rpc("assign_class_teacher", { p_class: input.classId, p_teacher: input.teacherId });
+    const { error } = await ctx.supabase.rpc("assign_class_teacher", { p_class: room.id, p_arm: input.armId, p_teacher: input.teacherId });
     if (error) throw error;
     refresh();
     return { success: true as const };
@@ -396,68 +321,80 @@ export async function assignClassTeacher(input: { classId: string; teacherId: st
   }
 }
 
-export async function moveStudents(input: { studentIds: string[]; toClassId: string }) {
+// Moves or promotes students. They keep their permanent ID, and every earlier class stays in their history.
+export async function placeStudents(input: { studentIds: string[]; classId: string; armId: string; departmentId: string }) {
   try {
     const ctx = await requireSchool();
     if (!ctx) return fail("You are not allowed to do that.");
     const ids = [...new Set((input.studentIds ?? []).filter((id) => UUID.test(id)))];
     if (ids.length === 0) return fail("Choose at least one student.");
     if (ids.length > 200) return fail("Move up to 200 students at a time.");
-    if (!UUID.test(input.toClassId)) return fail("Choose a class to move them to.");
+    const room = await classOf(ctx, input.classId);
+    if (!room) return fail("Choose a class to move them to.");
+    const armId = input.armId && UUID.test(input.armId) ? input.armId : null;
+    const departmentId = input.departmentId && UUID.test(input.departmentId) ? input.departmentId : null;
 
-    const { data: target } = await ctx.supabase.from("classes").select("is_active").eq("id", input.toClassId).eq("school_id", ctx.schoolId).maybeSingle();
-    if (!target) return fail("Class not found.");
-    if (!target.is_active) return fail("That class is not active.");
-
-    // The database keeps a history of each student's classes
     const { data, error } = await ctx.supabase
       .from("students")
-      .update({ class_id: input.toClassId })
+      .update({ class_id: room.id, arm_id: armId, department_id: departmentId })
       .in("id", ids)
       .eq("school_id", ctx.schoolId)
       .select("id");
     if (error) {
-      console.error("moveStudents failed", error);
-      return fail("Could not move the students. Please try again.");
+      console.error("placeStudents failed", error);
+      return fail(placementMessage(error.message) ?? "Could not move the students. Please try again.");
     }
     refresh();
     return { success: true as const, moved: data?.length ?? 0 };
   } catch (error) {
-    console.error("moveStudents failed", error);
+    console.error("placeStudents failed", error);
     return fail("Something went wrong. Please try again.");
   }
 }
 
-// Adds subjects to every active arm of a level in one go (nothing is removed)
-export async function addSubjectsToLevel(input: { levelId: string; subjectIds: string[] }) {
+// Senior secondary: a subject can be for every department (none ticked) or only some
+export async function setSubjectDepartments(input: { classId: string; subjectId: string; departmentIds: string[] }) {
   try {
     const ctx = await requireSchool();
     if (!ctx) return fail("You are not allowed to do that.");
-    if (!UUID.test(input.levelId)) return fail("Level not found.");
-    const wanted = [...new Set((input.subjectIds ?? []).filter((id) => UUID.test(id)))];
-    if (wanted.length === 0) return fail("Choose at least one subject.");
+    const room = await classOf(ctx, input.classId);
+    if (!room) return fail("Class not found.");
+    if (!UUID.test(input.subjectId)) return fail("Subject not found.");
+    const wanted = [...new Set((input.departmentIds ?? []).filter((id) => UUID.test(id)))];
 
-    const [rooms, subjects] = await Promise.all([
-      ctx.supabase.from("classes").select("id").eq("level_id", input.levelId).eq("school_id", ctx.schoolId).eq("is_active", true),
-      ctx.supabase.from("subjects").select("id").eq("school_id", ctx.schoolId),
+    const [link, departments, current] = await Promise.all([
+      ctx.supabase.from("class_subjects").select("id").eq("class_id", room.id).eq("subject_id", input.subjectId).maybeSingle(),
+      ctx.supabase.from("class_departments").select("id").eq("class_id", room.id),
+      ctx.supabase.from("class_subject_departments").select("department_id").eq("class_id", room.id),
     ]);
-    if (rooms.error || subjects.error) return fail("Could not load the classes. Please try again.");
-    const roomIds = (rooms.data ?? []).map((r) => r.id as string);
-    if (roomIds.length === 0) return fail("This level has no active classes yet.");
-    const own = new Set((subjects.data ?? []).map((s) => s.id as string));
-    if (!wanted.every((id) => own.has(id))) return fail("Please choose subjects from your school.");
+    if (!link.data) return fail("This class does not offer that subject.");
+    if (departments.error || current.error) return fail("Could not load the departments. Please try again.");
+    const own = new Set((departments.data ?? []).map((d) => d.id as string));
+    if (!wanted.every((id) => own.has(id))) return fail("Please choose departments from this class.");
 
-    const { data: existing } = await ctx.supabase.from("class_subjects").select("class_id, subject_id").in("class_id", roomIds);
-    const have = new Set((existing ?? []).map((row) => `${row.class_id}:${row.subject_id}`));
-    const additions = roomIds.flatMap((class_id) => wanted.filter((subject_id) => !have.has(`${class_id}:${subject_id}`)).map((subject_id) => ({ class_id, subject_id })));
+    const { data: existing, error: existingError } = await ctx.supabase
+      .from("class_subject_departments")
+      .select("department_id")
+      .eq("class_subject_id", link.data.id);
+    if (existingError) throw existingError;
+    const have = new Set((existing ?? []).map((row) => row.department_id as string));
+
+    const additions = wanted.filter((id) => !have.has(id));
     if (additions.length > 0) {
-      const { error } = await ctx.supabase.from("class_subjects").insert(additions);
+      const { error } = await ctx.supabase
+        .from("class_subject_departments")
+        .insert(additions.map((department_id) => ({ class_subject_id: link.data.id, department_id, class_id: room.id, school_id: ctx.schoolId })));
+      if (error) throw error;
+    }
+    const removals = [...have].filter((id) => !wanted.includes(id));
+    if (removals.length > 0) {
+      const { error } = await ctx.supabase.from("class_subject_departments").delete().eq("class_subject_id", link.data.id).in("department_id", removals);
       if (error) throw error;
     }
     refresh();
-    return { success: true as const, added: additions.length };
+    return { success: true as const };
   } catch (error) {
-    console.error("addSubjectsToLevel failed", error);
-    return fail("Could not add the subjects. Please try again.");
+    console.error("setSubjectDepartments failed", error);
+    return fail("Could not save the departments. Please try again.");
   }
 }

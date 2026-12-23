@@ -2,120 +2,103 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/app/lib/client";
+import { isSenior } from "@/app/lib/class-structure";
 import { OptionSelect } from "../action-dialog";
 
-type Room = {
-  id: string;
-  name: string;
-  arm: string | null;
-  levelId: string;
-  levelName: string;
-  levelOrder: number;
-  streamId: string | null;
-  streamName: string | null;
+type Cls = { id: string; name: string; section: string; order: number };
+type Item = { id: string; classId: string; name: string };
+
+export type Placement = {
+  classId: string;
+  armId: string;
+  departmentId: string;
+  // true once every choice this class requires has been made
+  complete: boolean;
 };
 
-const NONE = "__none__";
-const one = (value: any) => (Array.isArray(value) ? value[0] : value);
+export const EMPTY_PLACEMENT: Placement = { classId: "", armId: "", departmentId: "", complete: false };
 
-// The school's active classrooms, with their level and stream (RLS limits this to the school)
-export function useClassRooms() {
-  const [rooms, setRooms] = useState<Room[] | null>(null);
+// The school's active classes with their active arms and departments (RLS limits this to the school)
+export function useClassStructure() {
+  const [data, setData] = useState<{ classes: Cls[]; arms: Item[]; departments: Item[] } | null>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     async function load() {
-      const { data, error } = await createClient()
-        .from("classes")
-        .select("id, class_name, arm, level_id, stream_id, class_levels(name, sort_order, is_active), class_streams(name, is_active)")
-        .eq("is_active", true);
-      if (error) throw error;
-      setRooms(
-        (data as any[])
-          .filter((row) => one(row.class_levels)?.is_active !== false && one(row.class_streams)?.is_active !== false)
-          .map((row) => ({
-            id: row.id as string,
-            name: row.class_name as string,
-            arm: (row.arm as string | null) ?? null,
-            levelId: row.level_id as string,
-            levelName: one(row.class_levels)?.name as string,
-            levelOrder: (one(row.class_levels)?.sort_order as number) ?? 0,
-            streamId: (row.stream_id as string | null) ?? null,
-            streamName: (one(row.class_streams)?.name as string | undefined) ?? null,
-          }))
-      );
+      const supabase = createClient();
+      const [classes, arms, departments] = await Promise.all([
+        supabase.from("classes").select("id, class_name, section, sort_order").eq("is_active", true),
+        supabase.from("class_arms").select("id, class_id, name").eq("is_active", true),
+        supabase.from("class_departments").select("id, class_id, name").eq("is_active", true),
+      ]);
+      if (classes.error || arms.error || departments.error) throw new Error("load");
+      const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true });
+      setData({
+        classes: (classes.data ?? [])
+          .map((c) => ({ id: c.id as string, name: c.class_name as string, section: c.section as string, order: c.sort_order as number }))
+          .sort((a, b) => a.order - b.order || byName(a, b)),
+        arms: (arms.data ?? []).map((a) => ({ id: a.id as string, classId: a.class_id as string, name: a.name as string })).sort(byName),
+        departments: (departments.data ?? []).map((d) => ({ id: d.id as string, classId: d.class_id as string, name: d.name as string })).sort(byName),
+      });
     }
     load().catch(() => setError(true));
   }, []);
 
-  return { rooms, error };
+  return { data, error };
 }
 
-// Level, then stream (only when the level has streams), then arm (only when there is a choice)
+// Class first. Then an arm, only if that class has arms. Then a department, only for senior
+// classes that have departments (and always optional).
 export function ClassPicker({
   value,
   onChange,
   exclude,
 }: {
-  value: string;
-  onChange: (id: string, name: string) => void;
+  value: Placement;
+  onChange: (placement: Placement) => void;
   exclude?: string;
 }) {
-  const { rooms, error } = useClassRooms();
-  const [levelId, setLevelId] = useState("");
-  const [streamKey, setStreamKey] = useState("");
+  const { data, error } = useClassStructure();
 
   if (error) return <p role="alert" className="text-sm text-red-500">Could not load classes. Close this window and open it again to retry.</p>;
-  if (rooms === null) return <p className="text-sm text-slate-500">Loading classes...</p>;
+  if (!data) return <p className="text-sm text-slate-500">Loading classes...</p>;
 
-  const list = rooms.filter((room) => room.id !== exclude);
-  if (list.length === 0) return <p className="text-sm text-slate-500">No classes available yet. Add one under Classes first.</p>;
+  const classes = data.classes.filter((c) => c.id !== exclude);
+  if (classes.length === 0) return <p className="text-sm text-slate-500">No classes available yet. Add one under Classes first.</p>;
 
-  const levels = [...new Map(list.map((r) => [r.levelId, r])).values()].sort((a, b) => a.levelOrder - b.levelOrder || a.levelName.localeCompare(b.levelName, undefined, { numeric: true }));
-  const inLevel = list.filter((room) => room.levelId === levelId);
-  const streams = [...new Map(inLevel.filter((r) => r.streamId).map((r) => [r.streamId as string, r.streamName as string])).entries()];
-  const hasStreams = streams.length > 0;
-  const inStream = hasStreams ? inLevel.filter((r) => (streamKey === NONE ? !r.streamId : r.streamId === streamKey)) : inLevel;
-  const needsStream = hasStreams && !streamKey;
-  const needsArm = !needsStream && inStream.length > 1;
-
-  function settle(nextLevel: string, nextStream: string) {
-    const here = list.filter((room) => room.levelId === nextLevel);
-    const streamed = here.some((r) => r.streamId);
-    if (streamed && !nextStream) return onChange("", "");
-    const matching = streamed ? here.filter((r) => (nextStream === NONE ? !r.streamId : r.streamId === nextStream)) : here;
-    if (matching.length === 1) onChange(matching[0].id, matching[0].name);
-    else onChange("", "");
-  }
+  const chosen = classes.find((c) => c.id === value.classId);
+  const arms = data.arms.filter((a) => a.classId === value.classId);
+  const departments = chosen && isSenior(chosen.section) ? data.departments.filter((d) => d.classId === value.classId) : [];
+  const settle = (next: Pick<Placement, "classId" | "armId" | "departmentId">) => {
+    const hasArms = data.arms.some((a) => a.classId === next.classId);
+    onChange({ ...next, complete: !!next.classId && (!hasArms || !!next.armId) });
+  };
 
   return (
     <div className="space-y-2">
       <OptionSelect
-        value={levelId}
-        onChange={(next) => { setLevelId(next); setStreamKey(""); settle(next, ""); }}
-        options={levels.map((r) => ({ value: r.levelId, label: r.levelName }))}
-        placeholder="Select class level"
+        value={value.classId}
+        onChange={(classId) => settle({ classId, armId: "", departmentId: "" })}
+        options={classes.map((c) => ({ value: c.id, label: c.name }))}
+        placeholder="Select class"
       />
-      {levelId && hasStreams && (
+      {arms.length > 0 && (
         <OptionSelect
-          value={streamKey}
-          onChange={(next) => { setStreamKey(next); settle(levelId, next); }}
-          options={[
-            ...streams.map(([id, name]) => ({ value: id, label: name })),
-            ...(inLevel.some((r) => !r.streamId) ? [{ value: NONE, label: "No stream" }] : []),
-          ]}
-          placeholder="Select stream"
-        />
-      )}
-      {levelId && needsArm && (
-        <OptionSelect
-          value={inStream.some((r) => r.id === value) ? value : ""}
-          onChange={(id) => { const room = inStream.find((r) => r.id === id); if (room) onChange(room.id, room.name); }}
-          options={inStream.map((r) => ({ value: r.id, label: r.arm ?? "Whole class" }))}
+          value={value.armId}
+          onChange={(armId) => settle({ classId: value.classId, armId, departmentId: value.departmentId })}
+          options={arms.map((a) => ({ value: a.id, label: a.name }))}
           placeholder="Select arm"
         />
       )}
-      {value && <p className="text-xs text-slate-500">{`Selected: ${list.find((r) => r.id === value)?.name ?? ""}`}</p>}
+      {departments.length > 0 && (
+        <OptionSelect
+          value={value.departmentId}
+          onChange={(departmentId) => settle({ classId: value.classId, armId: value.armId, departmentId })}
+          options={departments.map((d) => ({ value: d.id, label: d.name }))}
+          placeholder="Department (optional)"
+          noneLabel="No department yet"
+        />
+      )}
     </div>
   );
 }
