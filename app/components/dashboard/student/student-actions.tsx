@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { DOBPicker } from "../dob";
 import { GenderSelect } from "../gender";
-import { ClassPicker, EMPTY_PLACEMENT, type Placement } from "./class-picker";
+import { ClassPicker, type Placement } from "./class-picker";
 import { Field, FormSection, SubmitBar, inputClass } from "../field";
 import { placeStudents } from "@/app/actions/classes/manage-classes";
 import { setStudentStatus, updateStudent } from "@/app/actions/students/manage-students";
