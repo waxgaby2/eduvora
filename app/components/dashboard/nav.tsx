@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
-import { LayoutDashboard, GraduationCap, Users, Library, BookOpen, ClipboardList, Calendar, Palette, Settings, LogOut } from "lucide-react";
+import { LayoutDashboard, GraduationCap, Users, Library, BookOpen, ClipboardList, Calendar, Palette, Settings, LogOut, CalendarRange } from "lucide-react";
 import { createClient } from "@/app/lib/client";
 
 // Add an href when a page is built
@@ -14,6 +14,7 @@ const menuItems = [
   { name: "Teachers", href: "/dashboard/teachers", icon: Users },
   { name: "Classes", href: "/dashboard/classes", icon: BookOpen },
   { name: "Subjects", href: "/dashboard/subjects", icon: Library },
+  { name: "Academic sessions", href: "/dashboard/academic-sessions", icon: CalendarRange },
   { name: "Attendance", icon: ClipboardList },
   { name: "Calendar", icon: Calendar },
   { name: "Branding", href: "/dashboard/branding", icon: Palette },
