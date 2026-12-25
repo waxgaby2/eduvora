@@ -92,7 +92,7 @@ export function CreateSessionButton() {
   </>;
 }
 
-export function SessionDetailsActions({ session }: { session: Session }) {
+export function SessionDetailsActions({ session, hasActiveTerm }: { session: Session; hasActiveTerm: boolean }) {
   const [editOpen, setEditOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [name, setName] = useState(session.name);
@@ -120,7 +120,7 @@ export function SessionDetailsActions({ session }: { session: Session }) {
   return <div className="flex flex-wrap gap-2">
     {session.status !== "completed" && <button className={secondary} disabled={pending} onClick={()=>{setName(session.name);setStart(session.planned_start_date??"");setEnd(session.planned_end_date??"");setEditOpen(true)}}><Pencil size={14}/> Edit</button>}
     {session.status === "planned" && <button className={primary} disabled={pending} onClick={()=>run(()=>startAcademicSession(session.id),"Session started","Start this academic session? You can then start one of its terms.")}><Play size={14}/> Start session</button>}
-    {session.status === "active" && <button className={secondary} disabled={pending} onClick={()=>run(()=>completeAcademicSession(session.id),"Session completed","Complete this session? It cannot be reopened, and no term can be active.")}><Check size={14}/> Complete session</button>}
+    {session.status === "active" && <button className={secondary} disabled={pending || hasActiveTerm} title={hasActiveTerm ? "End the active term before completing this session." : undefined} onClick={()=>run(()=>completeAcademicSession(session.id),"Session completed","Complete this session? It cannot be reopened.")}><Check size={14}/> Complete session</button>}
     <ModalForm title="Edit academic session" description="Update the session name and planned date range." open={editOpen} onOpenChange={v=>!pending&&setEditOpen(v)}>
       <form onSubmit={save} className="space-y-4"><fieldset disabled={pending} className="space-y-4">
         <Field label="Session name" required><input required minLength={4} maxLength={30} value={name} onChange={e=>setName(e.target.value)} className={inputClass}/></Field>
