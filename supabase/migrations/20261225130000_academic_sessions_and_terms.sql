@@ -88,8 +88,8 @@ create index academic_terms_school_session_idx
 alter table public.academic_sessions enable row level security;
 alter table public.academic_terms enable row level security;
 
-revoke all on table public.academic_sessions from anon, authenticated;
-revoke all on table public.academic_terms from anon, authenticated;
+revoke all on table public.academic_sessions from public, anon, authenticated;
+revoke all on table public.academic_terms from public, anon, authenticated;
 
 grant select, insert, update, delete on table public.academic_sessions to authenticated;
 grant select, insert, update, delete on table public.academic_terms to authenticated;
