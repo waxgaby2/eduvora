@@ -186,12 +186,13 @@ declare
   v_school_id uuid := auth.uid();
   v_term public.academic_terms%rowtype;
   v_session public.academic_sessions%rowtype;
+  v_session_id uuid;
 begin
   if v_school_id is null then
     raise exception 'Not authorized to manage academic terms' using errcode = '42501';
   end if;
 
-  select t.session_id into v_term.session_id
+  select t.session_id into v_session_id
   from public.academic_terms t
   where t.id = p_term_id and t.school_id = v_school_id;
 
@@ -202,7 +203,7 @@ begin
   -- Lock the parent first, matching add-term and start-term lock ordering.
   select * into v_session
   from public.academic_sessions s
-  where s.id = v_term.session_id and s.school_id = v_school_id
+  where s.id = v_session_id and s.school_id = v_school_id
   for update;
 
   select * into v_term
