@@ -331,8 +331,26 @@ export async function placeStudents(input: { studentIds: string[]; classId: stri
     if (ids.length > 200) return fail("Move up to 200 students at a time.");
     const room = await classOf(ctx, input.classId);
     if (!room) return fail("Choose a class to move them to.");
-    const armId = input.armId && UUID.test(input.armId) ? input.armId : null;
-    const departmentId = input.departmentId && UUID.test(input.departmentId) ? input.departmentId : null;
+    if (!room.is_active) return fail("Choose an active class.");
+
+    if (input.armId && !UUID.test(input.armId)) return fail("Choose a valid arm.");
+    if (input.departmentId && !UUID.test(input.departmentId)) return fail("Choose a valid department.");
+    const armId = input.armId || null;
+    const departmentId = input.departmentId || null;
+
+    const [{ data: activeArms, error: armsError }, { data: targetArm, error: armError }, { data: targetDepartment, error: departmentError }] = await Promise.all([
+      ctx.supabase.from("class_arms").select("id").eq("class_id", room.id).eq("school_id", ctx.schoolId).eq("is_active", true),
+      armId
+        ? ctx.supabase.from("class_arms").select("id").eq("id", armId).eq("class_id", room.id).eq("school_id", ctx.schoolId).eq("is_active", true).maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+      departmentId
+        ? ctx.supabase.from("class_departments").select("id").eq("id", departmentId).eq("class_id", room.id).eq("school_id", ctx.schoolId).eq("is_active", true).maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+    if (armsError || armError || departmentError) return fail("Could not verify the new placement. Please try again.");
+    if ((activeArms ?? []).length > 0 && !armId) return fail("Choose an arm for this class.");
+    if (armId && !targetArm) return fail("That arm is not available for this class.");
+    if (departmentId && (!isSenior(room.section) || !targetDepartment)) return fail("That department is not available for this class.");
 
     const { data, error } = await ctx.supabase
       .from("students")
