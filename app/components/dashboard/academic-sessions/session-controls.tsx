@@ -32,12 +32,6 @@ const button = "inline-flex items-center justify-center gap-2 rounded-xl px-3 py
 const primary = button + " bg-[var(--brand)] text-white hover:opacity-90";
 const secondary = button + " border border-slate-200 bg-white text-slate-700 hover:bg-slate-50";
 const danger = button + " border border-red-200 bg-white text-red-600 hover:bg-red-50";
-const statusStyle = {
-  planned: "bg-slate-100 text-slate-600",
-  active: "bg-emerald-50 text-emerald-700",
-  completed: "bg-blue-50 text-blue-700",
-};
-
 function ModalForm({ title, description, open, onOpenChange, children }: {
   title: string; description: string; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode;
 }) {
