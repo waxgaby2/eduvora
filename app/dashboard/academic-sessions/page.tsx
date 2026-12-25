@@ -74,7 +74,7 @@ export default async function AcademicSessionsPage() {
                 {session.actual_started_at && <p className="mt-1 text-xs text-slate-400">Started: {formatDate(session.actual_started_at)}</p>}
                 {session.actual_ended_at && <p className="mt-1 text-xs text-slate-400">Completed: {formatDate(session.actual_ended_at)}</p>}
               </div>
-              <SessionDetailsActions session={session} hasActiveTerm={sessionTerms.some(term=>term.status==="active")}/>
+              <SessionDetailsActions session={session} hasActiveTerm={sessionTerms.some(term=>term.status==="active")} anotherSessionActive={!!active && active.id !== session.id}/>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
               <div><p className="text-sm font-semibold text-slate-800">Terms</p><p className="text-xs text-slate-500">{sessionTerms.length} {sessionTerms.length===1?"term":"terms"} in this session</p></div>
@@ -92,7 +92,7 @@ export default async function AcademicSessionsPage() {
                   {term.actual_ended_at && <p className="mt-1 text-xs text-slate-400">Ended: {formatDate(term.actual_ended_at)}</p>}
                 </div>
               </div>
-              <TermActions session={session} term={term}/>
+              <TermActions session={session} term={term} hasActiveTerm={sessionTerms.some(item=>item.status==="active")}/>
             </li>)}
           </ol>}
         </article>
