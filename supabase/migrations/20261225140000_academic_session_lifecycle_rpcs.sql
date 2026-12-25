@@ -103,6 +103,8 @@ begin
       and (
         (p_planned_start_date is not null and t.planned_start_date < p_planned_start_date)
         or (p_planned_end_date is not null and t.planned_end_date > p_planned_end_date)
+        or (p_planned_end_date is not null and t.planned_start_date > p_planned_end_date)
+        or (p_planned_start_date is not null and t.planned_end_date < p_planned_start_date)
       )
   ) then
     raise exception 'Session dates cannot exclude an existing term date' using errcode = '23514';
@@ -155,6 +157,14 @@ begin
   if p_planned_end_date is not null and v_session.planned_end_date is not null
      and p_planned_end_date > v_session.planned_end_date then
     raise exception 'Term end date is after the session end date' using errcode = '23514';
+  end if;
+  if p_planned_start_date is not null and v_session.planned_end_date is not null
+     and p_planned_start_date > v_session.planned_end_date then
+    raise exception 'Term start date is after the session end date' using errcode = '23514';
+  end if;
+  if p_planned_end_date is not null and v_session.planned_start_date is not null
+     and p_planned_end_date < v_session.planned_start_date then
+    raise exception 'Term end date is before the session start date' using errcode = '23514';
   end if;
 
   insert into public.academic_terms (
