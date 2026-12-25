@@ -379,16 +379,18 @@ export async function setSubjectDepartments(input: { classId: string; subjectId:
     if (existingError) throw existingError;
     const have = new Set((existing ?? []).map((row) => row.department_id as string));
 
+    // Capture the non-null ID before callbacks so TypeScript can retain the narrowing.
+    const classSubjectId = link.data.id;
     const additions = wanted.filter((id) => !have.has(id));
     if (additions.length > 0) {
       const { error } = await ctx.supabase
         .from("class_subject_departments")
-        .insert(additions.map((department_id) => ({ class_subject_id: link.data.id, department_id, class_id: room.id, school_id: ctx.schoolId })));
+        .insert(additions.map((department_id) => ({ class_subject_id: classSubjectId, department_id, class_id: room.id, school_id: ctx.schoolId })));
       if (error) throw error;
     }
     const removals = [...have].filter((id) => !wanted.includes(id));
     if (removals.length > 0) {
-      const { error } = await ctx.supabase.from("class_subject_departments").delete().eq("class_subject_id", link.data.id).in("department_id", removals);
+      const { error } = await ctx.supabase.from("class_subject_departments").delete().eq("class_subject_id", classSubjectId).in("department_id", removals);
       if (error) throw error;
     }
     refresh();
