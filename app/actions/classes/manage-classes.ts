@@ -321,7 +321,7 @@ export async function assignClassTeacher(input: { classId: string; armId: string
   }
 }
 
-// Moves or promotes students. They keep their permanent ID, and every earlier class stays in their history.
+// Updates current student placement. Historical enrolment recording is a separate requirement and is not implemented here.
 export async function placeStudents(input: { studentIds: string[]; classId: string; armId: string; departmentId: string }) {
   try {
     const ctx = await requireSchool();
