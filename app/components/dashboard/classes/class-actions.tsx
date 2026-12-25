@@ -74,7 +74,7 @@ export function ClassActions({ cls, arms, departments, teachers, classTeachers, 
         trigger="Move or promote students"
         triggerClass={outline}
         title="Move or promote students"
-        description="Choose students and where they go next. They keep their permanent record, and their earlier classes stay in their history."
+        description="Choose students and update their current class, arm or department placement."
         submitLabel={`Move ${picked.size || ""} student${picked.size === 1 ? "" : "s"}`.replace("  ", " ")}
         successMessage="Students moved"
         canSubmit={picked.size > 0 && placement.complete}
