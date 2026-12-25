@@ -191,6 +191,20 @@ begin
     raise exception 'Not authorized to manage academic terms' using errcode = '42501';
   end if;
 
+  select t.session_id into v_term.session_id
+  from public.academic_terms t
+  where t.id = p_term_id and t.school_id = v_school_id;
+
+  if not found then
+    raise exception 'Academic term not found' using errcode = 'P0002';
+  end if;
+
+  -- Lock the parent first, matching add-term and start-term lock ordering.
+  select * into v_session
+  from public.academic_sessions s
+  where s.id = v_term.session_id and s.school_id = v_school_id
+  for update;
+
   select * into v_term
   from public.academic_terms t
   where t.id = p_term_id and t.school_id = v_school_id
@@ -202,11 +216,6 @@ begin
   if v_term.status <> 'planned' then
     raise exception 'Only planned terms can be edited' using errcode = '55000';
   end if;
-
-  select * into v_session
-  from public.academic_sessions s
-  where s.id = v_term.session_id and s.school_id = v_school_id
-  for update;
 
   if v_session.status = 'completed' then
     raise exception 'Terms in a completed session cannot be edited' using errcode = '55000';
