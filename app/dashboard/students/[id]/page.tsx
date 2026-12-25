@@ -22,22 +22,22 @@ export default async function StudentProfilePage({ params }: { params: Promise<{
 
   // Filtering by the verified school means another school's student simply is not found
   const supabase = await createClient();
-  const [student, classRows] = await Promise.all([
-    supabase
-      .from("students")
-      .select("id, full_name, student_id, class_name, gender, dob, email, address, parent_name, parent_number, status, created_at")
-      .eq("id", id)
-      .eq("school_id", school.id)
-      .maybeSingle(),
-    supabase.from("classes").select("class_name").eq("school_id", school.id),
-  ]);
-  if (student.error || classRows.error) throw new Error("Could not load this student.");
+  const student = await supabase
+    .from("students")
+    .select("id, full_name, student_id, class_name, class_id, arm_id, department_id, gender, dob, email, address, parent_name, parent_number, status, created_at")
+    .eq("id", id)
+    .eq("school_id", school.id)
+    .maybeSingle();
+  if (student.error) throw new Error("Could not load this student.");
   if (!student.data) notFound();
 
   const s = student.data;
-  const classes = (classRows.data ?? [])
-    .map((c) => c.class_name as string)
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const currentPlacement = {
+    classId: s.class_id ?? "",
+    armId: s.arm_id ?? "",
+    departmentId: s.department_id ?? "",
+    complete: Boolean(s.class_id),
+  };
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -58,7 +58,7 @@ export default async function StudentProfilePage({ params }: { params: Promise<{
         </div>
         <div className="flex flex-wrap gap-2">
           <StudentActions
-            classes={classes}
+            currentPlacement={currentPlacement}
             student={{
               id: s.id,
               fullName: s.full_name ?? "",
