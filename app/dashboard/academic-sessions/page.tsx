@@ -49,7 +49,7 @@ export default async function AcademicSessionsPage() {
         <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Academic sessions</h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500 sm:text-base">Set up school years, organise their terms and control when each period officially begins and ends.</p>
       </div>
-      <CreateSessionButton/>
+      {sessions.length > 0 && <CreateSessionButton/>}
     </header>
     <section className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
       <StatCard title="Total sessions" value={sessions.length} icon={CalendarDays}/>
