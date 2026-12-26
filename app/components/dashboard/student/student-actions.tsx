@@ -13,9 +13,10 @@ import {
 } from "@/components/ui/dialog";
 import { DOBPicker } from "../dob";
 import { GenderSelect } from "../gender";
-import { ClassSelect } from "../classselect";
+import { ClassPicker, type Placement } from "./class-picker";
 import { Field, FormSection, SubmitBar, inputClass } from "../field";
-import { changeStudentClass, setStudentStatus, updateStudent } from "@/app/actions/students/manage-students";
+import { placeStudents } from "@/app/actions/classes/manage-classes";
+import { setStudentStatus, updateStudent } from "@/app/actions/students/manage-students";
 
 type Student = {
   id: string;
@@ -35,7 +36,7 @@ const plainInput = inputClass.replace("mt-1.5 ", "");
 const outlineButton =
   "cursor-pointer rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50";
 
-export function StudentActions({ student, classes }: { student: Student; classes: string[] }) {
+export function StudentActions({ student, currentPlacement }: { student: Student; currentPlacement: Placement }) {
   const [open, setOpen] = useState<Open>(null);
   const [pending, setPending] = useState(false);
   const router = useRouter();
@@ -48,9 +49,7 @@ export function StudentActions({ student, classes }: { student: Student; classes
   });
   const [gender, setGender] = useState(student.gender);
   const [dob, setDob] = useState<Date | undefined>(student.dob ? new Date(`${student.dob}T12:00:00`) : undefined);
-  const [className, setClassName] = useState(
-    classes.find((c) => c.toLowerCase() === student.className.toLowerCase()) ?? ""
-  );
+  const [placement, setPlacement] = useState<Placement>(currentPlacement);
 
   const active = student.status === "active";
   // A dialog cannot be closed while it is saving
@@ -159,23 +158,48 @@ export function StudentActions({ student, classes }: { student: Student; classes
         </DialogContent>
       </Dialog>
 
-      <Dialog open={open === "class"} onOpenChange={toggle("class")}>
+      <Dialog
+        open={open === "class"}
+        onOpenChange={(next) => {
+          if (next) setPlacement(currentPlacement);
+          toggle("class")(next);
+        }}
+      >
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
             <DialogTitle>Change class</DialogTitle>
-            <DialogDescription>Current class: {student.className || "none"}</DialogDescription>
+            <DialogDescription>
+              Current class: {student.className || "none"}. Choose a class and, where applicable, an arm or department.
+            </DialogDescription>
           </DialogHeader>
           <fieldset disabled={pending} className="space-y-5">
-            <Field label="New class" required>
-              <ClassSelect value={className} onChange={setClassName} classes={classes} placeholder={classes.length ? "Select class" : "No classes yet"} />
+            <Field label="New placement" required>
+              <ClassPicker value={placement} onChange={setPlacement} />
             </Field>
             <button
               type="button"
-              disabled={pending || !className || className === student.className}
-              onClick={() => run(() => changeStudentClass({ id: student.id, className }), "Class changed")}
+              disabled={
+                pending ||
+                !placement.complete ||
+                (placement.classId === currentPlacement.classId &&
+                  placement.armId === currentPlacement.armId &&
+                  placement.departmentId === currentPlacement.departmentId)
+              }
+              onClick={() =>
+                run(
+                  () =>
+                    placeStudents({
+                      studentIds: [student.id],
+                      classId: placement.classId,
+                      armId: placement.armId,
+                      departmentId: placement.departmentId,
+                    }),
+                  "Student placement updated"
+                )
+              }
               className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--brand,#4338ca)] py-3 font-medium text-white hover:bg-[var(--brand-dark,#3730a3)] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {pending ? "Saving..." : "Change class"}
+              {pending ? "Saving..." : "Save placement"}
             </button>
           </fieldset>
         </DialogContent>
