@@ -6,6 +6,7 @@ import { Check, Pencil, Play, Plus, Square, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, inputClass } from "@/app/components/dashboard/field";
+import { ActionDialog } from "@/app/components/dashboard/action-dialog";
 import {
   addAcademicTerm,
   completeAcademicSession,
@@ -88,13 +89,6 @@ export function SessionDetailsActions({ session, hasActiveTerm, anotherSessionAc
   const [end, setEnd] = useState(session.planned_end_date ?? "");
   const router = useRouter();
 
-  async function run(action: () => Promise<{success: boolean; error?: string}>, success: string, confirmText: string) {
-    if (pending || !window.confirm(confirmText)) return;
-    setPending(true);
-    try { const result = await action(); if (!result.success) return void toast.error(result.error); toast.success(success); router.refresh(); }
-    catch { toast.error("Could not reach the server. Please try again."); }
-    finally { setPending(false); }
-  }
   async function save(e: FormEvent) {
     e.preventDefault(); if (pending) return;
     setPending(true);
@@ -107,8 +101,33 @@ export function SessionDetailsActions({ session, hasActiveTerm, anotherSessionAc
 
   return <div className="flex flex-wrap gap-2">
     {session.status !== "completed" && <button className={secondary} disabled={pending} onClick={()=>{setName(session.name);setStart(session.planned_start_date??"");setEnd(session.planned_end_date??"");setEditOpen(true)}}><Pencil size={14}/> Edit</button>}
-    {session.status === "planned" && <button className={primary} disabled={pending || anotherSessionActive} title={anotherSessionActive ? "Complete the currently active session before starting another." : undefined} onClick={()=>run(()=>startAcademicSession(session.id),"Session started","Start this academic session? You can then start one of its terms.")}><Play size={14}/> Start session</button>}
-    {session.status === "active" && <button className={secondary} disabled={pending || hasActiveTerm} title={hasActiveTerm ? "End the active term before completing this session." : undefined} onClick={()=>run(()=>completeAcademicSession(session.id),"Session completed","Complete this session? It cannot be reopened.")}><Check size={14}/> Complete session</button>}
+    {session.status === "planned" && (anotherSessionActive ? (
+      <button className={primary} disabled title="Complete the currently active session before starting another."><Play size={14}/> Start session</button>
+    ) : (
+      <ActionDialog
+        trigger={<><Play size={14}/> Start session</>}
+        triggerClass={primary}
+        title="Start session"
+        description="Start this academic session? You can then start one of its terms."
+        submitLabel="Start session"
+        successMessage="Session started"
+        onSubmit={() => startAcademicSession(session.id)}
+      />
+    ))}
+    {session.status === "active" && (hasActiveTerm ? (
+      <button className={secondary} disabled title="End the active term before completing this session."><Check size={14}/> Complete session</button>
+    ) : (
+      <ActionDialog
+        trigger={<><Check size={14}/> Complete session</>}
+        triggerClass={secondary}
+        title="Complete session"
+        description="Complete this session? It cannot be reopened."
+        submitLabel="Complete session"
+        successMessage="Session completed"
+        danger
+        onSubmit={() => completeAcademicSession(session.id)}
+      />
+    ))}
     <ModalForm title="Edit academic session" description="Update the session name and planned date range." open={editOpen} onOpenChange={v=>!pending&&setEditOpen(v)}>
       <form onSubmit={save} className="space-y-4"><fieldset disabled={pending} className="space-y-4">
         <Field label="Session name" required><input required minLength={4} maxLength={30} value={name} onChange={e=>setName(e.target.value)} className={inputClass}/></Field>
@@ -132,13 +151,6 @@ export function TermActions({ session, term, hasActiveTerm }: { session: Session
   const router = useRouter();
   const canEdit = session.status !== "completed" && term.status === "planned";
 
-  async function run(action: () => Promise<{success:boolean;error?:string}>, message: string, confirmation: string) {
-    if (pending || !window.confirm(confirmation)) return;
-    setPending(true);
-    try { const result=await action(); if(!result.success)return void toast.error(result.error); toast.success(message); router.refresh(); }
-    catch { toast.error("Could not reach the server. Please try again."); }
-    finally { setPending(false); }
-  }
   async function save(e: FormEvent) {
     e.preventDefault(); if(pending)return;
     setPending(true);
@@ -151,9 +163,41 @@ export function TermActions({ session, term, hasActiveTerm }: { session: Session
 
   return <div className="flex flex-wrap items-center gap-2">
     {canEdit && <button type="button" className={secondary+" !px-2.5"} disabled={pending} onClick={()=>{setName(term.name);setNumber(String(term.term_number));setStart(term.planned_start_date??"");setEnd(term.planned_end_date??"");setOpen(true)}} aria-label={`Edit ${term.name}`}><Pencil size={14}/></button>}
-    {term.status === "planned" && session.status === "active" && !hasActiveTerm && <button type="button" className={primary} disabled={pending} onClick={()=>run(()=>startAcademicTerm(term.id),"Term started",`Start ${term.name}?`)}><Play size={14}/> Start term</button>}
-    {term.status === "active" && <button type="button" className={secondary} disabled={pending} onClick={()=>run(()=>endAcademicTerm(term.id),"Term ended",`End ${term.name}? This will mark it completed.`)}><Square size={14}/> End term</button>}
-    {canEdit && <button type="button" className={danger+" !px-2.5"} disabled={pending} onClick={()=>run(()=>deletePlannedAcademicTerm(term.id),"Planned term removed",`Remove ${term.name}? This cannot be undone.`)} aria-label={`Remove ${term.name}`}><Trash2 size={14}/></button>}
+    {term.status === "planned" && session.status === "active" && !hasActiveTerm && (
+      <ActionDialog
+        trigger={<><Play size={14}/> Start term</>}
+        triggerClass={primary}
+        title="Start term"
+        description={`Start ${term.name}?`}
+        submitLabel="Start term"
+        successMessage="Term started"
+        onSubmit={() => startAcademicTerm(term.id)}
+      />
+    )}
+    {term.status === "active" && (
+      <ActionDialog
+        trigger={<><Square size={14}/> End term</>}
+        triggerClass={secondary}
+        title="End term"
+        description={`End ${term.name}? This will mark it completed.`}
+        submitLabel="End term"
+        successMessage="Term ended"
+        danger
+        onSubmit={() => endAcademicTerm(term.id)}
+      />
+    )}
+    {canEdit && (
+      <ActionDialog
+        trigger={<><Trash2 size={14}/><span className="sr-only">Remove {term.name}</span></>}
+        triggerClass={danger+" !px-2.5"}
+        title="Remove term"
+        description={`Remove ${term.name}? This cannot be undone.`}
+        submitLabel="Remove term"
+        successMessage="Planned term removed"
+        danger
+        onSubmit={() => deletePlannedAcademicTerm(term.id)}
+      />
+    )}
     <ModalForm title="Edit academic term" description="Change the term name, order and planned dates. Only planned terms can be edited." open={open} onOpenChange={v=>!pending&&setOpen(v)}>
       <form onSubmit={save} className="space-y-4"><fieldset disabled={pending} className="space-y-4">
         <Field label="Term name" required><input required maxLength={40} value={name} onChange={e=>setName(e.target.value)} className={inputClass}/></Field>

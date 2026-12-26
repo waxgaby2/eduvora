@@ -23,7 +23,7 @@ export function ActionDialog({
   onSubmit,
   children,
 }: {
-  trigger: string;
+  trigger: ReactNode;
   triggerClass: string;
   title: string;
   description?: string;
