@@ -6,7 +6,8 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-type Result = { success: boolean; error?: string };
+// A result may carry its own success message, for actions whose outcome needs more detail
+type Result = { success: boolean; error?: string; message?: string };
 
 // One dialog with a form, a pending state and toasts, used for the many small class actions
 export function ActionDialog({
@@ -52,7 +53,7 @@ export function ActionDialog({
     try {
       const result = await onSubmit();
       if (!result.success) return void toast.error(result.error ?? "Something went wrong.");
-      toast.success(successMessage);
+      toast.success(result.message ?? successMessage);
       setOpen(false);
       router.refresh();
     } catch {

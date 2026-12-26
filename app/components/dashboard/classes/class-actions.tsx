@@ -79,7 +79,20 @@ export function ClassActions({ cls, arms, departments, teachers, classTeachers, 
         successMessage="Students moved"
         canSubmit={picked.size > 0 && placement.complete}
         onOpen={() => { setPicked(new Set()); setPlacement(EMPTY_PLACEMENT); }}
-        onSubmit={() => placeStudents({ studentIds: [...picked], classId: placement.classId, armId: placement.armId, departmentId: placement.departmentId })}
+        onSubmit={async () => {
+          const result = await placeStudents({
+            studentIds: [...picked],
+            classId: placement.classId,
+            armId: placement.armId,
+            departmentId: placement.departmentId,
+          });
+          if (!result.success) return result;
+          const skipped = result.skipped ?? 0;
+          return {
+            success: true,
+            message: skipped > 0 ? `${skipped} inactive student${skipped === 1 ? " was" : "s were"} not moved.` : undefined,
+          };
+        }}
       >
         {students.length === 0 ? (
           <p className="text-sm text-slate-500">There are no students here to move.</p>
