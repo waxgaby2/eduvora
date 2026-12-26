@@ -321,7 +321,7 @@ export async function assignClassTeacher(input: { classId: string; armId: string
   }
 }
 
-// Updates current student placement. Historical enrolment recording is a separate requirement and is not implemented here.
+// Updates current student placement only. Earlier placements are kept automatically in student_class_history by a database trigger.
 export async function placeStudents(input: { studentIds: string[]; classId: string; armId: string; departmentId: string }) {
   try {
     const ctx = await requireSchool();
@@ -352,18 +352,21 @@ export async function placeStudents(input: { studentIds: string[]; classId: stri
     if (armId && !targetArm) return fail("That arm is not available for this class.");
     if (departmentId && (!isSenior(room.section) || !targetDepartment)) return fail("That department is not available for this class.");
 
+    // Only active students are moved. Inactive students (login blocked) are left where they are and reported as skipped.
     const { data, error } = await ctx.supabase
       .from("students")
       .update({ class_id: room.id, arm_id: armId, department_id: departmentId })
       .in("id", ids)
       .eq("school_id", ctx.schoolId)
+      .eq("status", "active")
       .select("id");
     if (error) {
       console.error("placeStudents failed", error);
       return fail(placementMessage(error.message) ?? "Could not move the students. Please try again.");
     }
     refresh();
-    return { success: true as const, moved: data?.length ?? 0 };
+    const moved = data?.length ?? 0;
+    return { success: true as const, moved, skipped: ids.length - moved };
   } catch (error) {
     console.error("placeStudents failed", error);
     return fail("Something went wrong. Please try again.");

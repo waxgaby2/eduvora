@@ -77,42 +77,6 @@ export async function updateStudent(input: UpdateStudentInput) {
   }
 }
 
-export async function changeStudentClass(input: { id: string; className: string }) {
-  try {
-    const ctx = await requireSchool();
-    if (!ctx) return fail("You are not allowed to do that.");
-    if (!UUID.test(input.id)) return fail("Student not found.");
-
-    // The class must be one of this school's classes
-    const { data: schoolClass, error: classError } = await ctx.supabase
-      .from("classes")
-      .select("id")
-      .eq("school_id", ctx.schoolId)
-      .eq("class_name", input.className)
-      .maybeSingle();
-    if (classError) return fail("Could not check the class. Please try again.");
-    if (!schoolClass) return fail("Please choose a class from your school.");
-
-    const { data, error } = await ctx.supabase
-      .from("students")
-      .update({ class_name: input.className })
-      .eq("id", input.id)
-      .eq("school_id", ctx.schoolId)
-      .select("id");
-    if (error) {
-      console.error("changeStudentClass failed", error);
-      return fail("Could not change the class. Please try again.");
-    }
-    if (!data?.length) return fail("Student not found.");
-
-    refresh(input.id);
-    return { success: true as const };
-  } catch (error) {
-    console.error("changeStudentClass failed", error);
-    return fail("Something went wrong. Please try again.");
-  }
-}
-
 // Deactivating also blocks the student's login. Nothing is ever deleted.
 export async function setStudentStatus(input: { id: string; status: "active" | "inactive" }) {
   try {
