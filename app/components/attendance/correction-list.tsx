@@ -4,12 +4,28 @@ import { useState, useTransition } from "react";
 import { correctAttendance } from "@/app/actions/attendance";
 import { ATTENDANCE_STATUSES, STATUS_LABEL, type AttendanceStatus } from "@/app/lib/attendance-date";
 
-export type ReviewRecord = { id: string; full_name: string; admission_no: string; status: AttendanceStatus };
+export type CorrectionNote = { by: string; at: string; from: AttendanceStatus; to: AttendanceStatus; reason: string };
+export type ReviewRecord = {
+  id: string;
+  full_name: string;
+  admission_no: string;
+  status: AttendanceStatus;
+  correction?: CorrectionNote | null;
+};
+
+function formatWhen(iso: string): string {
+  return new Intl.DateTimeFormat("en-NG", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Africa/Lagos",
+  }).format(new Date(iso));
+}
 
 function CorrectionRow({ record }: { record: ReviewRecord }) {
   const [stored, setStored] = useState<AttendanceStatus>(record.status);
   const [choice, setChoice] = useState<AttendanceStatus>(record.status);
   const [reason, setReason] = useState("");
+  const [note, setNote] = useState<CorrectionNote | null>(record.correction ?? null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -21,6 +37,7 @@ function CorrectionRow({ record }: { record: ReviewRecord }) {
     startTransition(async () => {
       const result = await correctAttendance(record.id, choice, reason);
       if (result.ok) {
+        setNote({ by: "You", at: new Date().toISOString(), from: stored, to: choice, reason: reason.trim() });
         setStored(choice);
         setReason("");
         setNotice({ ok: true, text: "Correction saved and logged." });
@@ -37,6 +54,13 @@ function CorrectionRow({ record }: { record: ReviewRecord }) {
         <span className="shrink-0 font-mono text-xs text-slate-500">{record.admission_no}</span>
       </div>
       <p className="text-sm text-slate-500">Currently: {STATUS_LABEL[stored]}</p>
+
+      {note && (
+        <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Corrected by {note.by} on {formatWhen(note.at)}: {STATUS_LABEL[note.from]} to {STATUS_LABEL[note.to]}. Reason: {note.reason}
+        </p>
+      )}
+
       <div className="flex flex-wrap gap-2" role="group" aria-label={`New status for ${record.full_name}`}>
         {ATTENDANCE_STATUSES.map((st) => (
           <button
