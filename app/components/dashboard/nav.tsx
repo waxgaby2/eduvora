@@ -15,7 +15,7 @@ const menuItems = [
   { name: "Classes", href: "/dashboard/classes", icon: BookOpen },
   { name: "Subjects", href: "/dashboard/subjects", icon: Library },
   { name: "Academic sessions", href: "/dashboard/academic-sessions", icon: CalendarRange },
-  { name: "Attendance", icon: ClipboardList },
+  { name: "Attendance", href: "/dashboard/attendance", icon: ClipboardList },
   { name: "Calendar", icon: Calendar },
   { name: "Branding", href: "/dashboard/branding", icon: Palette },
   { name: "Settings", icon: Settings },
