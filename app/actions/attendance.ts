@@ -15,6 +15,10 @@ function validScope(classId: string, armId: string | null): boolean {
   return UUID.test(classId) && (armId === null || UUID.test(armId));
 }
 
+function isStatus(value: unknown): value is AttendanceStatus {
+  return typeof value === "string" && (ATTENDANCE_STATUSES as readonly string[]).includes(value);
+}
+
 function parseEntries(input: unknown): Entry[] | null {
   if (!Array.isArray(input)) return null;
   const out: Entry[] = [];
@@ -22,8 +26,8 @@ function parseEntries(input: unknown): Entry[] | null {
     if (!item || typeof item !== "object") return null;
     const { student_id, status } = item as Record<string, unknown>;
     if (typeof student_id !== "string" || !UUID.test(student_id)) return null;
-    if (typeof status !== "string" || !(ATTENDANCE_STATUSES as readonly string[]).includes(status)) return null;
-    out.push({ student_id, status: status as AttendanceStatus });
+    if (!isStatus(status)) return null;
+    out.push({ student_id, status });
   }
   return out;
 }
@@ -55,4 +59,20 @@ export async function submitAttendance(classId: string, armId: string | null): P
   });
   if (error) return { ok: false, error: error.message };
   return { ok: true, count: Number(data) };
+}
+
+// Admin only. The database checks the role, that the day is submitted, and the reason length.
+export async function correctAttendance(recordId: string, status: AttendanceStatus, reason: string): Promise<Result> {
+  if (!UUID.test(recordId) || !isStatus(status)) return { ok: false, error: "This record could not be found." };
+  const trimmed = reason.trim();
+  if (trimmed.length < 5) return { ok: false, error: "Please give a reason of at least 5 characters." };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("correct_attendance", {
+    p_record: recordId,
+    p_status: status,
+    p_reason: trimmed,
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, count: 1 };
 }
