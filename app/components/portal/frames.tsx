@@ -19,6 +19,7 @@ export const TEACHER_NAV: NavItem[] = [
 
 export const STUDENT_NAV: NavItem[] = [
   { name: "Dashboard", href: "/student" },
+  { name: "Attendance", href: "/student/attendance" },
   { name: "Settings", href: "/student/settings" },
 ];
 
