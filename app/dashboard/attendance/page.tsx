@@ -1,6 +1,6 @@
 import { createClient } from "@/app/lib/supabase/server";
-import { CorrectionList, type ReviewRecord } from "@/app/components/attendance/correction-list";
-import { STATUS_LABEL, todayInSchool, type AttendanceStatus } from "@/app/lib/attendance-date";
+import { CorrectionList, type ReviewRecord, type CorrectionNote } from "@/app/components/attendance/correction-list";
+import { STATUS_LABEL, SCHOOL_TIMEZONE, todayInSchool, type AttendanceStatus } from "@/app/lib/attendance-date";
 
 export const metadata = { title: "Attendance" };
 
@@ -14,6 +14,18 @@ type Overview = {
   students_recorded: number;
   attendance_rate: number | null;
 };
+type CorrectionDb = {
+  record_id: string;
+  old_status: AttendanceStatus;
+  new_status: AttendanceStatus;
+  reason: string;
+  corrected_at: string;
+  corrected_by_name: string | null;
+};
+
+function formatWhen(iso: string): string {
+  return new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeStyle: "short", timeZone: SCHOOL_TIMEZONE }).format(new Date(iso));
+}
 
 // Admin view: the school's submitted attendance for the active term, plus a review of one class and day.
 // Only submitted days are visible here. Drafts belong to the class teacher until they submit.
@@ -53,23 +65,64 @@ export default async function AttendancePage({
   const [classId, armId = ""] = (scope ?? "").split(":");
   const day = date && DAY.test(date) ? date : todayInSchool();
   const scopeValid = !!scope && UUID.test(classId) && (armId === "" || UUID.test(armId));
+
   let records: ReviewRecord[] | null = null;
+  let submittedBy: { name: string; at: string } | null = null;
+
   if (scopeValid) {
-    let query = supabase
+    let dayQuery = supabase
+      .from("attendance_days")
+      .select("status, submitted_by_name, submitted_at")
+      .eq("class_id", classId)
+      .eq("attendance_date", day);
+    dayQuery = armId ? dayQuery.eq("arm_id", armId) : dayQuery.is("arm_id", null);
+
+    let recordQuery = supabase
       .from("attendance_records")
       .select("id, status, students(full_name, student_id)")
       .eq("class_id", classId)
       .eq("attendance_date", day);
-    query = armId ? query.eq("arm_id", armId) : query.is("arm_id", null);
-    const result = await query;
-    if (result.error) throw new Error("Could not load these records.");
-    records = (result.data ?? []).map((r) => {
+    recordQuery = armId ? recordQuery.eq("arm_id", armId) : recordQuery.is("arm_id", null);
+
+    const [dayRes, recordRes] = await Promise.all([dayQuery.maybeSingle(), recordQuery]);
+    if (dayRes.error || recordRes.error) throw new Error("Could not load these records.");
+
+    if (dayRes.data?.status === "submitted" && dayRes.data.submitted_at) {
+      submittedBy = { name: dayRes.data.submitted_by_name ?? "Unknown teacher", at: dayRes.data.submitted_at };
+    }
+
+    const rows = recordRes.data ?? [];
+    const ids = rows.map((r) => r.id);
+    const correctionRes =
+      ids.length > 0
+        ? await supabase
+            .from("attendance_corrections")
+            .select("record_id, old_status, new_status, reason, corrected_at, corrected_by_name")
+            .in("record_id", ids)
+            .order("corrected_at", { ascending: true })
+        : { data: [], error: null };
+    if (correctionRes.error) throw new Error("Could not load the correction history.");
+
+    // Latest correction per record
+    const latest = new Map<string, CorrectionNote>();
+    for (const c of (correctionRes.data ?? []) as CorrectionDb[]) {
+      latest.set(c.record_id, {
+        by: c.corrected_by_name ?? "School administrator",
+        at: c.corrected_at,
+        from: c.old_status,
+        to: c.new_status,
+        reason: c.reason,
+      });
+    }
+
+    records = rows.map((r) => {
       const student = r.students as unknown as { full_name: string; student_id: string } | null;
       return {
         id: r.id,
         full_name: student?.full_name ?? "Unknown student",
         admission_no: student?.student_id ?? "",
         status: r.status as AttendanceStatus,
+        correction: latest.get(r.id) ?? null,
       };
     });
   }
@@ -142,8 +195,13 @@ export default async function AttendancePage({
           records.length === 0 ? (
             <p className="mt-4 text-sm text-slate-500">Nothing has been submitted for this class on {day} yet.</p>
           ) : (
-            <div className="mt-4">
-              <p className="mb-2 text-sm text-slate-500">
+            <div className="mt-4 space-y-3">
+              {submittedBy && (
+                <p className="text-sm text-slate-600">
+                  Submitted by <span className="font-medium text-slate-900">{submittedBy.name}</span> on {formatWhen(submittedBy.at)}
+                </p>
+              )}
+              <p className="text-sm text-slate-500">
                 {records.length} record(s) on {day}. Current statuses: {records.map((r) => STATUS_LABEL[r.status]).join(", ")}
               </p>
               <CorrectionList records={records} />
