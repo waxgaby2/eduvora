@@ -9,7 +9,7 @@ export const TEACHER_NAV: NavItem[] = [
   { name: "My Classes", href: "/teacher/classes" },
   { name: "My Subjects", href: "/teacher/subjects" },
   { name: "Students", href: "/teacher/students" },
-  { name: "Attendance" },
+  { name: "Attendance", href: "/teacher/attendance" },
   { name: "Assessments" },
   { name: "Results" },
   { name: "Timetable" },
